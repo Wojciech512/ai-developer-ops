@@ -1931,6 +1931,14 @@ class WorkflowRouting(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("ready-to-push", self.read(name))
 
+    def test_ops_ship_hands_over_a_command_that_actually_runs(self):
+        """gh and glab both refuse to create non-interactively without a title."""
+        text = self.read("skills/ops-ship/SKILL.md")
+        for line in text.splitlines():
+            if "pr create" in line or "mr create" in line:
+                with self.subTest(line=line.strip()):
+                    self.assertIn("--title", line)
+
     def test_ops_ship_reports_deviations_without_a_placeholder(self):
         self.assertIn("without a placeholder",
                       self.read("skills/ops-ship/SKILL.md"))
