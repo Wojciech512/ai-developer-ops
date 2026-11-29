@@ -30,4 +30,20 @@ bash .githooks/pre-push
 grep -q 'nie pushuje na żadne zdalne' AGENTS.md
 grep -q 'Bash(git push\*)' .claude/settings.json
 
+# the router's bookkeeping reaches a fresh project
+grep -q 'skipped: none' .aidevops/templates/handoff.md
+grep -q 'tree:' .aidevops/templates/evidence.md
+grep -q 'Pominięte bramki:' .github/pull_request_template.md
+grep -q 'Prowadź wynikiem' AGENTS.md
+grep -q 'pominięty z zapisanym powodem' AGENTS.md
+
+# the same for a gitlab host, because the MR template changed too
+mkdir "$TMP/repo-gitlab"
+cd "$TMP/repo-gitlab" || exit 1
+git init -q
+git remote add origin https://gitlab.com/example/e2e.git
+out3="$(bash "$ROOT/scripts/init.sh")"
+echo "$out3" | grep -q "INIT_DONE variant=claude-codex host=gitlab"
+grep -q 'Pominięte bramki:' .gitlab/merge_request_templates/Default.md
+
 echo "E2E_SMOKE_OK"

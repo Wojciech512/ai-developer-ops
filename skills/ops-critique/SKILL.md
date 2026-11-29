@@ -11,3 +11,4 @@ Critic by variant (read .aidevops/variant):
 - claude: cross-reviewer agent in a fresh context
 - codex: reviewer agent (gpt-6-astra)
 Save the raw output to openspec/changes/<id>/critique.md. Summarize critical and major items to the user as concrete edits to the artifacts. Apply only what the user approves.
+When a decision belongs to the human, give one recommendation with its premise and the rest as options to pick through the harness's own option picker, recommendation first - never a wall of prose they have to answer in their own words. Where no picker exists, a short numbered list carries the same options.

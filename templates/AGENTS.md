@@ -7,7 +7,8 @@
 
 ## Proces
 - Spec i plan: OpenSpec. Zmiana większa niż jedno zdanie zaczyna się od `/opsx:propose`. Plan to `openspec/changes/<id>/tasks.md`. Nie twórz drugiego planu.
-- Jedno zadanie = jeden świeży kontekst. TDD: test czerwony -> kod -> zielony -> refactor.
+- TDD: test czerwony -> kod -> zielony -> refactor. Tryb wykonania (subagent, sesja inline, ręcznie) wybiera człowiek przez `ops-execute`.
+- Prowadź wynikiem, nie opisem procesu. Pomiń to, co nie zmienia decyzji człowieka; decyzję podawaj wariantami do wyboru, nie prozą.
 - Bug: najpierw test odtwarzający błąd. Fix bez testu regresyjnego nie istnieje.
 - Nie refaktoruj poza zakresem zadania. Migracje, lockfile'y, CI: tylko za zgodą użytkownika.
 - Dowody, nie deklaracje: wynik `make check` do `openspec/changes/<id>/evidence.md` i do PR/MR. Dotyczy też zdań typu "usunięte", "sprawdzone", "zrobione" — wklej wyjście komendy albo nie pisz werdyktu.
@@ -22,7 +23,7 @@
 BLOCKER / WARN / NOTE z `plik:linia`. Na końcu werdykt: PASS albo FAIL. Tylko poprawność i wymagania. Bez uwag o stylu.
 
 ## Definition of Done
-Agent: 1. `make check` zielone. 2. Review bez BLOCKER. 3. evidence.md uzupełnione. 4. Spec zgodny z kodem (`/opsx:verify`). 5. Treść PR/MR przygotowana w `openspec/changes/<id>/pr-body.md`, zmiana zacommitowana lokalnie.
+Agent: 1. `make check` zielone. 2. Review bez BLOCKER. 3. evidence.md uzupełnione. 4. Spec zgodny z kodem (`/opsx:verify`). 5. Treść PR/MR przygotowana w `openspec/changes/<id>/pr-body.md`, zmiana zacommitowana lokalnie. Punkt 2, 3 i 4 spełnia także etap pominięty z zapisanym powodem w `handoff.md` (pole `skipped`) — ale tylko taki, który nie zostawił nierozwiązanego ustalenia: znaleziony BLOCKER trzeba rozwiązać albo jawnie odrzucić, pominięcie go nie przykrywa. `make check` jest niepomijalne i jego wynik zawsze trafia do `evidence.md`.
 Człowiek: push gałęzi, otwarcie PR/MR z szablonu, merge.
 
 ## Konwencje
