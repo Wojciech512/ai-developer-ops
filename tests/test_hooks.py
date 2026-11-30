@@ -494,11 +494,23 @@ class StopGate(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("undetermined", r.stderr)
 
-    def test_runs_from_a_subdirectory(self):
-        repo = self.project(command="check:\n\t@exit 1\n")
+    def test_runs_the_gate_from_the_repository_root(self):
+        """Asserting only the exit code accepted a broken result: from a
+        subdirectory `make -s check` failed with "No rule to make target",
+        which reads as a red gate instead of a misplaced one."""
+        repo = self.project(command="check:\n\t@echo GATE_RAN; exit 1\n")
         sub = repo / "deep" / "nested"
         sub.mkdir(parents=True)
-        self.assertEqual(self.gate(sub).returncode, 2)
+        r = self.gate(sub)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("GATE_RAN", r.stderr)
+        self.assertNotIn("No rule to make target", r.stderr)
+
+    def test_a_green_gate_passes_from_a_subdirectory(self):
+        repo = self.project()
+        sub = repo / "deep"
+        sub.mkdir()
+        self.assertEqual(self.gate(sub).returncode, 0)
 
     def test_blocks_when_the_recorded_runner_is_missing(self):
         """A command whose program is absent must not read as success."""

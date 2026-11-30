@@ -29,7 +29,10 @@ if ! CMD="$(ado_gate_command)"; then
 	exit 2
 fi
 
-if OUT="$(eval "$CMD" 2>&1)"; then exit 0; fi
+# Run from the repository root: the command was detected for the root, and from
+# a subdirectory `make -s check` fails with "No rule to make target" - which
+# would read as a red gate instead of a misplaced one.
+if OUT="$(cd "$(ado_repo_root)" && eval "$CMD" 2>&1)"; then exit 0; fi
 {
 	echo "Gate FAILED: $CMD"
 	echo "Fix the root cause. Do not disable or skip tests."

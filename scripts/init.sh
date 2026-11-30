@@ -28,6 +28,10 @@ ado_bind || {
 # the blank. Re-running discovery is advertised as safe, so it must be.
 if GATE="$(ado_gate_command 2>/dev/null)"; then
   :
+elif ado_gate_restamp >/dev/null 2>&1; then
+  # a command was recorded but the project's configuration moved under it;
+  # the stamp is refreshed and the human's choice kept
+  GATE="$(ado_gate_command 2>/dev/null || true)"
 elif ado_gate_record >/dev/null 2>&1; then
   GATE="$(ado_gate_command 2>/dev/null || true)"
 else

@@ -20,4 +20,5 @@ if ! CMD="$(ado_gate_command)"; then
   echo "Record it with ado_gate_record '<command>', or run ops-discover." >&2
   exit 1
 fi
-eval "$CMD"
+# the command belongs to the repository root, not to wherever git ran this
+cd "$(ado_repo_root)" && eval "$CMD"

@@ -154,6 +154,17 @@ ado_workshop() { # <feature>
   printf '%s/%s\n' "$root" "$name"
 }
 
+# Any path inside the store root. Creating the store first is not optional:
+# `openspec store setup` refuses a non-empty root, so a document written into
+# data/ before the store exists would make the store impossible to create.
+ado_store_path() { # <relative path>
+	local root
+	ado_store_ensure || return 1
+	root="$(ado_artifact_root)" || return 1
+	mkdir -p "$(dirname "$root/$1")" || return 1
+	printf '%s/%s\n' "$root" "$1"
+}
+
 ado_sha256() {
 	if command -v shasum >/dev/null 2>&1; then
 		shasum -a 256
@@ -220,6 +231,16 @@ ado_gate_detect() {
 		return 0
 	fi
 	return 1
+}
+
+# Re-stamp the recorded command against the current configuration. Used when
+# the digest went stale: the command a human chose stays, only the stamp moves.
+# Re-detecting here would silently replace their choice.
+ado_gate_restamp() {
+	local cmd
+	cmd="$(ado_gate_value command)" || return 1
+	[ -n "$cmd" ] || return 1
+	ado_gate_record "$cmd"
 }
 
 ado_gate_record() { # [command]

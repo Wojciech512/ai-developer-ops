@@ -1939,8 +1939,28 @@ class WorkflowRouting(unittest.TestCase):
 
     def test_discovery_writes_documents_outside_the_project(self):
         text = self.read("skills/ops-discover/SKILL.md")
-        self.assertIn("ado_artifact_root", text)
+        self.assertIn("ado_store_path", text)
         self.assertIn("nothing is written into the analysed project", text)
+
+    def test_discovery_renders_without_a_target_in_the_project(self):
+        """The tool installs no Makefile, so `make docs` and `make docs-fresh`
+        have no path in a target project."""
+        text = self.read("skills/ops-discover/SKILL.md")
+        self.assertIn("docs-fresh.sh", text)
+        self.assertNotIn("make docs", text)
+
+    def test_executors_use_the_recorded_gate_not_a_makefile_target(self):
+        """A project with a working npm test and no Makefile must be able to
+        finish the process."""
+        for rel in ("skills/ops-execute/SKILL.md", "skills/ops-ship/SKILL.md",
+                    "codex/agents/worker.toml", "codex/agents/tester.toml"):
+            with self.subTest(file=rel):
+                text = self.read(rel)
+                self.assertIn("ado_gate_command", text)
+
+    def test_a_helper_file_is_never_produced_in_the_project_first(self):
+        text = self.read("skills/ops-execute/SKILL.md")
+        self.assertIn("is **not run**", text)
 
     def test_discovery_records_the_gate_with_a_stated_precedence(self):
         text = self.read("skills/ops-discover/SKILL.md")

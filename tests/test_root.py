@@ -269,6 +269,44 @@ class GateRecording(ResolverCase):
         self.assertEqual(self.out("ado_gate_command", repo), "scripts/ci.sh")
 
 
+class GateRestamp(ResolverCase):
+    """A stale digest must move the stamp, not re-detect over a human's choice."""
+
+    def recorded_then_changed(self, command):
+        repo = self.repo()
+        (repo / "Makefile").write_text("check:\n\t@true\n")
+        self.out(f'ado_gate_record "{command}"', repo)
+        (repo / "Makefile").write_text("check:\n\t@echo changed\n")
+        return repo
+
+    def test_a_changed_configuration_makes_the_command_undetermined(self):
+        repo = self.recorded_then_changed("scripts/ci.sh")
+        self.assertNotEqual(self.ado("ado_gate_command", repo).returncode, 0)
+
+    def test_restamping_keeps_the_command_and_revalidates_it(self):
+        repo = self.recorded_then_changed("scripts/ci.sh")
+        self.assertEqual(self.ado("ado_gate_restamp", repo).returncode, 0)
+        self.assertEqual(self.out("ado_gate_command", repo), "scripts/ci.sh")
+
+    def test_restamping_refuses_when_nothing_was_recorded(self):
+        self.assertNotEqual(
+            self.ado("ado_gate_restamp", self.repo()).returncode, 0)
+
+
+class StorePath(ResolverCase):
+    def test_a_store_path_creates_the_store_while_the_root_is_empty(self):
+        repo = self.repo()
+        out = self.out("ado_store_path docs/architecture.puml", repo)
+        root = Path(self.out("ado_artifact_root", repo))
+        self.assertEqual(out, f"{root}/docs/architecture.puml")
+        self.assertTrue((root / "openspec" / "specs").is_dir())
+
+    def test_the_parent_directory_is_created(self):
+        repo = self.repo()
+        out = Path(self.out("ado_store_path deep/nested/file.md", repo))
+        self.assertTrue(out.parent.is_dir())
+
+
 class GatePrecedence(ResolverCase):
     def detect(self, files):
         repo = self.repo()

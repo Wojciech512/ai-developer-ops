@@ -106,6 +106,58 @@ class LeavesTheProjectAlone(InitCase):
         self.assertFalse((state / "data").exists())
 
 
+class RediscoveryIsSafe(InitCase):
+    """The skill advertises re-running discovery as safe, so it must never
+    replace a command the human recorded over the detected one."""
+
+    def ado(self, body, cwd):
+        return subprocess.run(
+            ["bash", "-c",
+             f'. "{self.tool}/scripts/aidevops-root.sh"\n{body}\n'],
+            cwd=str(cwd), env=self.env, capture_output=True, text=True)
+
+    def test_a_recorded_command_survives_rediscovery(self):
+        repo = self.repo(files={"Makefile": "check:\n\t@true\n"})
+        self.assertEqual(self.init(repo).returncode, 0)
+        self.assertEqual(
+            self.ado('ado_gate_record "scripts/ci.sh"', repo).returncode, 0)
+        self.assertEqual(self.init(repo).returncode, 0)
+        self.assertEqual(
+            self.ado("ado_gate_command", repo).stdout.strip(), "scripts/ci.sh")
+
+    def test_a_recorded_command_survives_a_configuration_change(self):
+        """The stale digest used to send init down the detection branch, which
+        overwrote the human's command with the detected one."""
+        repo = self.repo(files={"Makefile": "check:\n\t@true\n"})
+        self.init(repo)
+        self.ado('ado_gate_record "scripts/ci.sh"', repo)
+        (repo / "Makefile").write_text("check:\n\t@echo changed\n")
+        out = self.init(repo)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(
+            self.ado("ado_gate_command", repo).stdout.strip(), "scripts/ci.sh")
+        self.assertIn("gate:      scripts/ci.sh", out.stdout)
+
+
+class StoreOrdering(InitCase):
+    def ado(self, body, cwd):
+        return subprocess.run(
+            ["bash", "-c",
+             f'. "{self.tool}/scripts/aidevops-root.sh"\n{body}\n'],
+            cwd=str(cwd), env=self.env, capture_output=True, text=True)
+
+    def test_a_document_path_creates_the_store_first(self):
+        """Writing into data/ before the store exists would make
+        `openspec store setup` refuse the root for good."""
+        repo = self.repo(files={"Makefile": "check:\n\t@true\n"})
+        self.init(repo)
+        r = self.ado("ado_store_path docs/architecture.puml", repo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        root = Path(self.ado("ado_artifact_root", repo).stdout.strip())
+        self.assertTrue((root / "openspec" / "changes").is_dir())
+        self.assertTrue(r.stdout.strip().startswith(str(root)))
+
+
 class Reports(InitCase):
     def report(self, **kwargs):
         repo = self.repo(**kwargs)
