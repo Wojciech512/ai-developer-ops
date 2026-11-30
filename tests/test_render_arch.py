@@ -1922,6 +1922,21 @@ class WorkflowRouting(unittest.TestCase):
                     continue
                 self.assertNotIn(".aidevops/", text)
 
+    def test_no_skill_names_a_bare_project_path_for_change_artifacts(self):
+        """Three skills kept `openspec/changes/<id>/...` as a project-tree path
+        while the line above said artifacts live in the store. Review caught it;
+        this test is what should have. A mention is allowed only when the same
+        line resolves the root, addresses the store, or is a git pathspec."""
+        allowed = ("ado_artifact_root", "--store", ":(exclude", ":(top)")
+        for path in sorted((REPO / "skills").glob("*/SKILL.md")):
+            for num, line in enumerate(path.read_text().splitlines(), 1):
+                if "openspec/changes/" not in line:
+                    continue
+                with self.subTest(skill=path.parent.name, line=num):
+                    self.assertTrue(
+                        any(token in line for token in allowed),
+                        f"bare project path in {path.parent.name}:{num}")
+
     def test_discovery_writes_documents_outside_the_project(self):
         text = self.read("skills/ops-discover/SKILL.md")
         self.assertIn("ado_artifact_root", text)

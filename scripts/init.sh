@@ -20,8 +20,19 @@ VARIANT="$(ado_runtime_variant)"
 HOST="$(ado_host)"
 ARTIFACTS="$(ado_artifact_root)"
 
-ado_bind
-if GATE="$(ado_gate_record 2>/dev/null && ado_gate_command)"; then :; else GATE=""; fi
+ado_bind || {
+  echo "Discovery stopped: the artifact root belongs to another repository." >&2
+  exit 1
+}
+# Never overwrite a command a human recorded on purpose: detection only fills
+# the blank. Re-running discovery is advertised as safe, so it must be.
+if GATE="$(ado_gate_command 2>/dev/null)"; then
+  :
+elif ado_gate_record >/dev/null 2>&1; then
+  GATE="$(ado_gate_command 2>/dev/null || true)"
+else
+  GATE=""
+fi
 
 echo "project:   $(ado_project_name)"
 echo "artifacts: $ARTIFACTS"

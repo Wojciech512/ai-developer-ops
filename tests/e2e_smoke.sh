@@ -2,18 +2,25 @@
 # E2E smoke: discovery leaves a fresh repository untouched, artifacts land in
 # the tool tree, and a requested product change touches exactly its own files.
 #
-# This runs the real scripts from the real tool tree, so the artifact root it
-# creates is real too; it lives under the tool's ignored .tmp/ and is removed on
-# exit. The repository name comes from mktemp, so it cannot collide.
+# This runs the real scripts from the real tool tree, so the state it creates is
+# real too; it lives under the tool's ignored .tmp/ and is removed on exit. The
+# project directory names are fixed (`repo`, `repo-gitlab`), so a leftover from
+# an interrupted run would be reused - which is why cleanup removes the whole
+# state directory, not just the store root inside it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
-ARTIFACTS=""
+STATES=""
 cleanup() {
 	rm -rf "$TMP"
-	[ -n "$ARTIFACTS" ] && rm -rf "$ARTIFACTS"
+	for s in $STATES; do rm -rf "$s"; done
 }
 trap cleanup EXIT
+
+# Remember each project's state directory as soon as it is known, so an
+# interrupted run cannot leave one behind: a leftover binding makes the next
+# run refuse, because the root would belong to a temp path that is now gone.
+remember_state() { STATES="${STATES:+$STATES }$(dirname "$1")"; }
 
 STUB="$TMP/bin"
 mkdir -p "$STUB"
@@ -76,6 +83,7 @@ esac
 # the binding and the gate live one level above the store root, because
 # `openspec store setup` refuses a non-empty root
 STATE="$(dirname "$ARTIFACTS")"
+remember_state "$ARTIFACTS"
 [ -f "$STATE/.aidevops-project" ] || {
 	echo "E2E: no binding recorded in $STATE" >&2
 	exit 1
@@ -115,6 +123,6 @@ git remote add origin https://gitlab.com/example/e2e.git
 out3="$(bash "$ROOT/scripts/init.sh")"
 echo "$out3" | grep -q "INIT_DONE variant=unresolved host=gitlab"
 echo "$out3" | grep -q "gate:      UNDETERMINED"
-rm -rf "$(dirname "$(echo "$out3" | sed -n 's/^artifacts: //p')")"
+remember_state "$(echo "$out3" | sed -n 's/^artifacts: //p')"
 
 echo "E2E_SMOKE_OK"

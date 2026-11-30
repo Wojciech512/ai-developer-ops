@@ -17,7 +17,8 @@ A verdict is stale once the content moved under it, and every freshness check re
 7. Report to the human, verbatim, ready to copy — this skill does not run these commands and does not merge; pushing, opening the PR/MR, and merging are done by the human:
    ```
    git push -u origin <branch>
-   gh pr create --title "<commit subject>" --body-file openspec/changes/<id>/pr-body.md        # github
-   glab mr create --title "<commit subject>" --description-file openspec/changes/<id>/pr-body.md  # gitlab
+   BODY="$(ado_artifact_root)/openspec/changes/<id>/pr-body.md"
+   gh pr create --title "<commit subject>" --body-file "$BODY"        # github
+   glab mr create --title "<commit subject>" --description-file "$BODY"  # gitlab
    ```
-   `--title` is not optional: both tools refuse to run non-interactively without it and print their usage instead. Fill it with the subject line of the commit you just made, so the PR/MR title and the commit agree.
+   Two things are not optional. `--title`, because both tools refuse to run non-interactively without it and print their usage instead; fill it with the subject line of the commit you just made. And the resolved path, because `pr-body.md` lives in the change's store, never in the project — a path relative to the project root would fail with "no such file".

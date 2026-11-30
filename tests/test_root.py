@@ -203,6 +203,72 @@ class Workshop(ResolverCase):
         self.assertNotEqual(self.ado('ado_workshop ""', repo).returncode, 0)
 
 
+class ReservedNamesOnCaseInsensitiveFilesystems(ResolverCase):
+    """macOS and Windows fold case, so a literal match let `OpenSpec` resolve to
+    the very same directory as the store and a write landed inside it."""
+
+    def test_case_variants_of_reserved_names_are_refused(self):
+        repo = self.repo()
+        for name in ("OpenSpec", "OPENSPEC", "openSpec",
+                     ".OpenSpec-Store", ".OPENSPEC-STORE"):
+            with self.subTest(name=name):
+                self.assertNotEqual(
+                    self.ado(f'ado_workshop "{name}"', repo).returncode, 0)
+
+    def test_an_ordinary_name_still_passes(self):
+        repo = self.repo()
+        self.assertEqual(
+            self.ado('ado_workshop open-specification', repo).returncode, 0)
+
+
+class CollidingNames(ResolverCase):
+    """The root is keyed by directory name, which the human chose for
+    readability. The collision must therefore be refused, not silently taken
+    over: the second repository would clobber the first one's gate and notes."""
+
+    def second_repo_same_name(self):
+        first = self.repo(name="twins")
+        self.out("ado_bind", first)
+        second = self.tmp / "elsewhere" / "twins"
+        second.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=second, env=self.env,
+                       check=True)
+        return first, second
+
+    def test_binding_a_colliding_repository_is_refused(self):
+        first, second = self.second_repo_same_name()
+        r = self.ado("ado_bind", second)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("already belongs to", r.stderr)
+
+    def test_the_first_repositorys_binding_survives(self):
+        first, second = self.second_repo_same_name()
+        self.ado("ado_bind", second)
+        # git reports the resolved path, and on macOS /var is a symlink
+        self.assertEqual(
+            Path(self.out("ado_binding_file", first)).read_text().strip(),
+            self.out("ado_repo_root", first))
+
+    def test_the_first_repositorys_gate_survives(self):
+        first, second = self.second_repo_same_name()
+        (first / "Makefile").write_text("check:\n\t@true\n")
+        self.out("ado_gate_record", first)
+        before = Path(self.out("ado_gate_file", first)).read_text()
+        self.ado("ado_gate_record", second)
+        self.assertEqual(
+            Path(self.out("ado_gate_file", first)).read_text(), before)
+
+
+class GateRecording(ResolverCase):
+    def test_a_recorded_command_is_not_overwritten_by_detection(self):
+        """Re-running discovery is advertised as safe, so it must not replace a
+        command the human chose over the detected one."""
+        repo = self.repo()
+        (repo / "Makefile").write_text("check:\n\t@true\n")
+        self.out('ado_gate_record "scripts/ci.sh"', repo)
+        self.assertEqual(self.out("ado_gate_command", repo), "scripts/ci.sh")
+
+
 class GatePrecedence(ResolverCase):
     def detect(self, files):
         repo = self.repo()

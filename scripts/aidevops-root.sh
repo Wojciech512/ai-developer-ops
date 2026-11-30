@@ -53,18 +53,32 @@ ado_binding_file() {
 	printf '%s/.aidevops-project\n' "$s"
 }
 
-# Record which repository this state belongs to.
+# Record which repository this state belongs to. The root is keyed by directory
+# name, which is readable but not unique, so an existing binding pointing
+# somewhere else is refused rather than overwritten: silently taking over
+# another project's root would clobber its gate, workshops and notes.
 ado_bind() {
-	local s bf repo
+	local s bf repo existing
 	s="$(ado_state_dir)" || return 1
 	repo="$(ado_repo_root)" || return 1
 	bf="$(ado_binding_file)" || return 1
+	if [ -f "$bf" ]; then
+		existing="$(cat "$bf" 2>/dev/null)"
+		if [ "$existing" != "$repo" ]; then
+			echo "aidevops: $s already belongs to $existing" >&2
+			echo "aidevops: two repositories share the directory name '$(ado_project_name)'" >&2
+			echo "aidevops: rename one, or move its root aside, before working here" >&2
+			return 1
+		fi
+	fi
 	mkdir -p "$s" || return 1
 	printf '%s\n' "$repo" >"$bf"
 }
 
-# The registry is machine-wide, so the id carries a digest of the root: two
-# projects with the same directory name must not fight over one entry.
+# The registry is machine-wide, so the id carries a digest of the root to keep
+# it stable and collision-free ACROSS TOOL INSTALLATIONS. It does not separate
+# two repositories that share a directory name - they share one root by design,
+# and `ado_bind` refuses the second one rather than letting it take over.
 ado_store_id() {
 	local root d
 	root="$(ado_artifact_root)" || return 1
@@ -116,11 +130,16 @@ ado_workshop() { # <feature>
   local name root
   name="${1:-}"
   [ -n "$name" ] || return 1
-  case "$name" in
+  # Case-folded, because macOS and Windows filesystems are case-insensitive:
+  # a literal match let `OpenSpec` resolve to the very same directory as the
+  # store, and a write through the "workshop" landed inside it.
+  case "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" in
   openspec | .openspec-store)
     echo "aidevops: '$name' is reserved for the store" >&2
     return 1
     ;;
+  esac
+  case "$name" in
   */* | *\\* | . | ..)
     echo "aidevops: refusing workshop name '$name'" >&2
     return 1
