@@ -44,13 +44,7 @@ docs:
 # from cut, so a missing or failing hash tool would silently store an empty
 # digest that docs-fresh would then accept.
 docs-stamp:
-	@digest=$$($(SHA256) docs/architecture.puml) || { \
-		echo "docs: $(SHA256) failed on docs/architecture.puml"; exit 1; }; \
-	 digest=$$(printf '%s' "$$digest" | cut -d' ' -f1); \
-	 if [ -z "$$digest" ]; then \
-		echo "docs: empty digest from $(SHA256); refusing to stamp"; exit 1; fi; \
-	 printf '%s\n' "$$digest" > docs/architecture.svg.sha256; \
-	 echo "docs: rendered docs/architecture.svg"
+	@bash scripts/docs-fresh.sh --stamp && echo "docs: rendered docs/architecture.svg"
 
 # Binds the image to the source by content, in whichever directory the
 # documents live. The logic sits in scripts/docs-fresh.sh so that a target

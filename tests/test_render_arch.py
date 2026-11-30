@@ -1949,6 +1949,21 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn("docs-fresh.sh", text)
         self.assertNotIn("make docs", text)
 
+    def test_discovery_stamps_before_it_checks(self):
+        """docs-fresh.sh only reads the stamp, so a sequence that never writes
+        it is a gate that always fails on the first render."""
+        text = self.read("skills/ops-discover/SKILL.md")
+        self.assertIn("--stamp", text)
+        self.assertLess(text.index("--stamp"),
+                        text.index('docs-fresh.sh" "$DOCS"` to confirm'))
+
+    def test_discovery_does_not_overwrite_a_recorded_gate(self):
+        """init runs this skill, so recording unconditionally here would undo
+        the preservation init does."""
+        text = self.read("skills/ops-discover/SKILL.md")
+        self.assertIn("ado_gate_restamp", text)
+        self.assertIn("never replaces a choice", text)
+
     def test_executors_use_the_recorded_gate_not_a_makefile_target(self):
         """A project with a working npm test and no Makefile must be able to
         finish the process."""

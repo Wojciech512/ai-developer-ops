@@ -11,7 +11,17 @@
 # mtime is deliberately not used: git does not restore mtimes, so a stale
 # committed image would pass an mtime check in a fresh clone.
 set -u
-DIR="${1:-}"
+# --stamp records the digest after a successful render; without it the digest is
+# only checked. One script for both, because a checker that nothing feeds is a
+# gate that always fails: the first render would report a missing stamp.
+MODE=check
+DIR=""
+for arg in "$@"; do
+	case "$arg" in
+	--stamp) MODE=stamp ;;
+	*) DIR="$arg" ;;
+	esac
+done
 if [ -z "$DIR" ]; then
 	# shellcheck source=scripts/aidevops-root.sh
 	. "$(dirname "$0")/aidevops-root.sh"
@@ -21,12 +31,6 @@ if [ -z "$DIR" ]; then
 		DIR="$(ado_artifact_root)/docs" || exit 0
 	fi
 fi
-
-PUML="$DIR/architecture.puml"
-SVG="$DIR/architecture.svg"
-STAMP="$DIR/architecture.svg.sha256"
-
-[ -f "$PUML" ] || exit 0
 
 sha() {
 	if command -v shasum >/dev/null 2>&1; then
@@ -38,6 +42,30 @@ sha() {
 		return 1
 	fi
 }
+
+PUML="$DIR/architecture.puml"
+SVG="$DIR/architecture.svg"
+STAMP="$DIR/architecture.svg.sha256"
+
+[ -f "$PUML" ] || exit 0
+
+
+if [ "$MODE" = stamp ]; then
+	[ -f "$SVG" ] || {
+		echo "docs-fresh: $SVG is missing; nothing to stamp" >&2
+		exit 1
+	}
+	# The digest is captured first: `sha f | cut` would take its status from cut,
+	# so a failing hash tool would store an empty digest that the check accepts.
+	digest="$(sha "$PUML")" || exit 1
+	digest="$(printf '%s' "$digest" | cut -d" " -f1)"
+	[ -n "$digest" ] || {
+		echo "docs-fresh: empty digest; refusing to stamp" >&2
+		exit 1
+	}
+	printf '%s\n' "$digest" >"$STAMP"
+	exit 0
+fi
 
 for required in "$SVG" "$STAMP"; do
 	[ -f "$required" ] || {
