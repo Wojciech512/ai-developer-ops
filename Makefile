@@ -1,6 +1,6 @@
 # ai-developer-ops gates. Stack: bash scripts + markdown/JSON/TOML templates.
 PY := $(shell [ -x .venv/bin/python3 ] && echo .venv/bin/python3 || command -v python3)
-SH := $(shell git ls-files '*.sh') .githooks/pre-push templates/pre-push githooks/pre-push
+SH := $(shell git ls-files '*.sh') .githooks/pre-push githooks/pre-push
 SHA256 := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo sha256sum)
 
 check: lint typecheck test docs-fresh

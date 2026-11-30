@@ -1454,57 +1454,6 @@ class DocsFresh(unittest.TestCase):
         self.assertFalse((tmp / "docs/architecture.svg.sha256").exists())
 
 
-class TemplateMakefile(unittest.TestCase):
-    """templates/Makefile is what initialised projects receive."""
-
-    def template(self):
-        return (REPO / "templates/Makefile").read_text()
-
-    def test_template_has_the_docs_targets(self):
-        text = self.template()
-        self.assertIn("\ndocs:", text)
-        self.assertIn("\ndocs-fresh:", text)
-
-    def test_template_check_depends_on_docs_fresh(self):
-        check = [ln for ln in self.template().splitlines()
-                 if ln.startswith("check:")][0]
-        self.assertIn("docs-fresh", check)
-
-    def test_template_docs_recipe_is_self_contained(self):
-        """A project that copies this file has no tool tree, so the recipe
-        cannot delegate to scripts/ the way this repository's own does."""
-        text = self.template()
-        start = text.index("\ndocs-fresh:")
-        recipe = text[start:start + 1200]
-        self.assertNotIn("scripts/", recipe)
-        self.assertIn("architecture.puml", recipe)
-
-    def _unused_test_template_docs_recipe_matches_the_root_copy(self):
-        def recipe(text, target):
-            lines = text.splitlines()
-            start = next(i for i, ln in enumerate(lines)
-                         if ln.startswith(f"{target}:"))
-            body = []
-            for line in lines[start + 1:]:
-                if line and not line.startswith(("\t", " ")):
-                    break
-                body.append(line.rstrip())
-            return [ln for ln in body if ln.strip()]
-
-        root = (REPO / "Makefile").read_text()
-        for target in ("docs", "docs-fresh"):
-            self.assertEqual(recipe(self.template(), target),
-                             recipe(root, target), target)
-
-    def test_template_does_not_carry_the_python_gate(self):
-        # py_compile gates our renderer, which initialised projects do not
-        # receive; see design.md decision 1.
-        self.assertNotIn("py_compile", self.template())
-
-    def test_root_typecheck_carries_the_python_gate(self):
-        self.assertIn("py_compile", (REPO / "Makefile").read_text())
-
-
 class SkillDocument(unittest.TestCase):
     """skills/ops-discover/SKILL.md must state the rules it relies on."""
 
@@ -1779,16 +1728,15 @@ class WorkflowRouting(unittest.TestCase):
     # --- templates carry the bookkeeping the router needs ---
 
     def test_handoff_template_carries_the_skipped_field(self):
-        for name in ("templates/handoff.md", ".aidevops/templates/handoff.md"):
-            with self.subTest(name=name):
-                self.assertIn("skipped: none", self.read(name))
+        """One copy only: the second one drifted and once cost us a lost
+        status value, and skills read this from the tool tree now."""
+        self.assertIn("skipped: none", self.read("templates/handoff.md"))
+        self.assertFalse((REPO / ".aidevops").exists())
 
     def test_evidence_template_identifies_the_reviewed_content(self):
-        for name in ("templates/evidence.md", ".aidevops/templates/evidence.md"):
-            with self.subTest(name=name):
-                text = self.read(name)
-                self.assertGreaterEqual(text.count("tree:"), 4, name)
-                self.assertIn("rev:", text)
+        text = self.read("templates/evidence.md")
+        self.assertGreaterEqual(text.count("tree:"), 4)
+        self.assertIn("rev:", text)
 
     def test_pr_and_mr_templates_carry_the_skipped_gates_line(self):
         for name in ("templates/pull_request_template.md",
@@ -1942,9 +1890,7 @@ class WorkflowRouting(unittest.TestCase):
                       self.read("skills/ops-execute/SKILL.md"))
 
     def test_handoff_status_lists_the_value_ops_ship_sets(self):
-        for name in ("templates/handoff.md", ".aidevops/templates/handoff.md"):
-            with self.subTest(name=name):
-                self.assertIn("ready-to-push", self.read(name))
+        self.assertIn("ready-to-push", self.read("templates/handoff.md"))
 
     def test_ops_ship_hands_over_a_command_that_actually_runs(self):
         """gh and glab both refuse to create non-interactively without a title."""

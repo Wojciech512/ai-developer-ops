@@ -15,7 +15,7 @@
     },
     {
       "id": "Initializer",
-      "label": "init.sh",
+      "label": "init.sh (rozpoznanie i raport)",
       "layer": "api",
       "path": "scripts/init.sh"
     },
@@ -27,15 +27,15 @@
     },
     {
       "id": "PrePushGate",
-      "label": "pre-push",
+      "label": "opcjonalna bramka pre-push",
       "layer": "api",
-      "path": ".githooks/pre-push"
+      "path": "githooks/pre-push"
     },
     {
-      "id": "Detector",
-      "label": "detect.sh",
+      "id": "RootResolver",
+      "label": "resolver korzenia artefaktow",
       "layer": "service",
-      "path": "scripts/detect.sh"
+      "path": "scripts/aidevops-root.sh"
     },
     {
       "id": "PathGuard",
@@ -56,22 +56,16 @@
       "path": "scripts/render_arch.py"
     },
     {
-      "id": "Templates",
-      "label": "szablony projektu",
-      "layer": "data",
-      "path": "templates"
-    },
-    {
       "id": "SkillLibrary",
       "label": "skille i agenci",
       "layer": "data",
       "path": "skills"
     },
     {
-      "id": "Docs",
-      "label": "dokumentacja",
+      "id": "ArtifactStore",
+      "label": "magazyn artefaktow (poza projektem)",
       "layer": "data",
-      "path": "docs"
+      "path": ".tmp"
     }
   ],
   "flows": [
@@ -98,20 +92,28 @@
   ],
   "interactions": [
     {
+      "flow": "discover",
+      "from": "Developer",
+      "to": "Renderer",
+      "verb": "uruchamia",
+      "op": "render_arch.py all",
+      "seq": 10
+    },
+    {
+      "flow": "discover",
+      "from": "Renderer",
+      "to": "ArtifactStore",
+      "verb": "zapisuje",
+      "op": "diagram i legende",
+      "seq": 20
+    },
+    {
       "flow": "main",
       "from": "Developer",
       "to": "Installer",
       "verb": "uruchamia",
       "op": "install.sh",
       "seq": 10
-    },
-    {
-      "flow": "main",
-      "from": "Installer",
-      "to": "Detector",
-      "verb": "sprawdza",
-      "op": "wariant CLI",
-      "seq": 20
     },
     {
       "flow": "main",
@@ -132,17 +134,17 @@
     {
       "flow": "main",
       "from": "Initializer",
-      "to": "Detector",
-      "verb": "sprawdza",
-      "op": "wariant CLI",
+      "to": "RootResolver",
+      "verb": "pyta",
+      "op": "wariant host bramka",
       "seq": 50
     },
     {
       "flow": "main",
-      "from": "Initializer",
-      "to": "Templates",
-      "verb": "kopiuje",
-      "op": "szablony bez nadpisania",
+      "from": "RootResolver",
+      "to": "ArtifactStore",
+      "verb": "wiaze",
+      "op": "korzen z repozytorium",
       "seq": 60
     },
     {
@@ -150,24 +152,8 @@
       "from": "Initializer",
       "to": "Developer",
       "verb": "raportuje",
-      "op": "utworzone i zachowane pliki",
+      "op": "ustalenia i granice",
       "seq": 70
-    },
-    {
-      "flow": "discover",
-      "from": "Developer",
-      "to": "Renderer",
-      "verb": "uruchamia",
-      "op": "render_arch.py all",
-      "seq": 10
-    },
-    {
-      "flow": "discover",
-      "from": "Renderer",
-      "to": "Docs",
-      "verb": "zapisuje",
-      "op": "diagram i legende",
-      "seq": 20
     },
     {
       "flow": "prepush",
@@ -180,10 +166,18 @@
     {
       "flow": "prepush",
       "from": "PrePushGate",
+      "to": "RootResolver",
+      "verb": "pyta",
+      "op": "komende bramki",
+      "seq": 20
+    },
+    {
+      "flow": "prepush",
+      "from": "PrePushGate",
       "to": "Developer",
       "verb": "zwraca",
-      "op": "werdykt make check",
-      "seq": 20
+      "op": "werdykt bramki",
+      "seq": 30
     },
     {
       "flow": "session",
@@ -212,10 +206,18 @@
     {
       "flow": "session",
       "from": "StopGate",
+      "to": "RootResolver",
+      "verb": "pyta",
+      "op": "czy proces jest uzywany",
+      "seq": 40
+    },
+    {
+      "flow": "session",
+      "from": "StopGate",
       "to": "Developer",
       "verb": "zglasza",
       "op": "niezielona bramke",
-      "seq": 40
+      "seq": 50
     }
   ]
 }

@@ -21,6 +21,15 @@ To repo jest pluginem Claude Code (`.claude-plugin/`) i paczką skilli w standar
 `/ai-developer-ops:init` (Codex: `$init`) jest dobrowolnym raportem, nie krokiem wstępnym: mówi, co wykrył, jaka jest bramka jakości tego projektu i czego narzędzie świadomie nie zapewnia.
 
 ## Gdzie leżą artefakty
+
+**To repozytorium dogfooduje regułę w pełni**: jego własne specyfikacje, zmiany i ADR-y nie są śledzone w gicie. Leżą w jego magazynie, tak samo jak dla każdego innego projektu:
+
+    openspec list --store ai-developer-ops-<skrót>        # zmiany i specyfikacje
+    ls ~/.ai-developer-ops/.tmp/ai-developer-ops/data     # magazyn i warsztaty
+    ls ~/.ai-developer-ops/.tmp/ai-developer-ops/data/adr # decyzje architektoniczne
+
+Identyfikator magazynu podaje `ado_store_id` z `scripts/aidevops-root.sh`. Świeży klon z GitHuba nie niesie tych artefaktów — historia decyzji zostaje w obiektach gita (`git log -- openspec docs/adr`), ale drzewo robocze i CI ich nie widzą. To świadomy koszt reguły „nic nie wchodzi do projektu", przyjęty, żeby nie mieć dla samego narzędzia wyjątku, którego nie da się sprawdzić.
+
 Wszystko, co powstaje w trakcie pracy — propozycja, projekt, plan, dowody, przekazanie, diagramy, dokumenty architektury, notatki — leży poza projektem, pod `~/.ai-developer-ops/.tmp/<nazwa-katalogu-projektu>/data/`: magazyn OpenSpec w `data/openspec/` (jeden na projekt, adresowany `--store`) i warsztat `data/<funkcjonalność>/` na plany, diagramy i notatki. `.tmp/` jest ignorowane, więc nic z tego nie da się zacommitować. W projekcie powstaje wyłącznie **zamówiona zmiana produktu** i jej commit.
 
 ## Bramka jakości

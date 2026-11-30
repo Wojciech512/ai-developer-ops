@@ -2,7 +2,8 @@
 """Render docs/architecture.{puml,md} from docs/architecture.model.json.
 
 The renderer is a pure function of the model: it validates and formats, it
-never analyses project code. See openspec/changes/ops-discover/design.md
+never analyses project code. See the ops-discover change's design in this
+project's OpenSpec store (openspec list --store <id>)
 for the frozen schema and the ordering, aggregation and preservation rules.
 """
 import argparse
