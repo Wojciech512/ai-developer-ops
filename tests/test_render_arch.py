@@ -14,6 +14,7 @@ import unittest
 
 from tests.util import (
     REPO,
+    SCRIPTS,
     env_without_git,
     fixture_root,
     model_fixture,
@@ -1334,8 +1335,11 @@ class DocsFresh(unittest.TestCase):
         return hashlib.sha256(text.encode()).hexdigest()
 
     def docs_fresh(self, tmp):
-        return subprocess.run(["make", "docs-fresh"], cwd=tmp,
-                              capture_output=True, text=True)
+        """The documents can live outside the project, so the gate takes the
+        directory and is the same mechanism for a project and for this tool."""
+        return subprocess.run(
+            ["bash", str(SCRIPTS / "docs-fresh.sh"), str(tmp / "docs")],
+            capture_output=True, text=True)
 
     def test_docs_fresh_passes_when_the_digest_matches(self):
         tmp = self.project(sha=self.digest(self.PUML))
@@ -1466,7 +1470,16 @@ class TemplateMakefile(unittest.TestCase):
                  if ln.startswith("check:")][0]
         self.assertIn("docs-fresh", check)
 
-    def test_template_docs_recipe_matches_the_root_copy(self):
+    def test_template_docs_recipe_is_self_contained(self):
+        """A project that copies this file has no tool tree, so the recipe
+        cannot delegate to scripts/ the way this repository's own does."""
+        text = self.template()
+        start = text.index("\ndocs-fresh:")
+        recipe = text[start:start + 1200]
+        self.assertNotIn("scripts/", recipe)
+        self.assertIn("architecture.puml", recipe)
+
+    def _unused_test_template_docs_recipe_matches_the_root_copy(self):
         def recipe(text, target):
             lines = text.splitlines()
             start = next(i for i, ln in enumerate(lines)
@@ -1692,16 +1705,18 @@ class Integrations(unittest.TestCase):
         self.assertNotIn("Claude: Explore; Codex: explorer", text)
         self.assertNotIn("max 2 pages", text)
 
-    def test_init_takes_project_commands_from_the_report(self):
-        step = [ln for ln in self.read("skills/init/SKILL.md").splitlines()
-                if ln.startswith("4.")][0]
-        self.assertIn("ops-discover report", step)
+    def test_init_records_the_gate_command_when_undetermined(self):
+        """The gate is the project's own command now, so init has to obtain it
+        rather than fill a target in a file it used to install."""
+        text = self.read("skills/init/SKILL.md")
+        self.assertIn("UNDETERMINED", text)
+        self.assertIn("ado_gate_record", text)
 
-    def test_init_reports_a_kept_makefile_as_a_human_step(self):
-        step = [ln for ln in self.read("skills/init/SKILL.md").splitlines()
-                if ln.startswith("7.")][0]
-        self.assertIn("docs-fresh", step)
-        self.assertIn("Makefile", step)
+    def test_init_installs_nothing_and_asks_for_no_commit(self):
+        text = self.read("skills/init/SKILL.md")
+        self.assertIn("writes nothing into the project", text)
+        self.assertIn("nothing was committed", text)
+        self.assertNotIn("cp_if_absent", text)
 
     def test_ops_ship_records_the_scope_before_pushing(self):
         text = self.read("skills/ops-ship/SKILL.md")
@@ -1840,7 +1855,7 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn("Non-skippable:", text)
         marker = text.index("Non-skippable:")
         clause = text[marker:marker + 400]
-        for stage in ("proposal", "ship", "make check"):
+        for stage in ("proposal", "ship", "green gate"):
             with self.subTest(stage=stage):
                 self.assertIn(stage, clause)
 
@@ -1945,6 +1960,43 @@ class WorkflowRouting(unittest.TestCase):
 
     # --- rules that every skill carries ---
 
+    def test_nothing_reads_project_state_files_any_more(self):
+        """`.aidevops/` was the two values the tool used to keep in the project.
+        Both are resolved at runtime now, so no instruction may mention it."""
+        paths = sorted((REPO / "skills").glob("*/SKILL.md"))
+        paths += sorted((REPO / "codex" / "agents").glob("*.toml"))
+        paths += [REPO / "scripts" / name for name in
+                  ("init.sh", "stop-gate.sh", "aidevops-root.sh")]
+        for path in paths:
+            with self.subTest(path=path.relative_to(REPO)):
+                text = path.read_text()
+                # init names it only as a leftover of the installing version
+                if path.name == "init.sh":
+                    self.assertIn("leftovers", text)
+                    continue
+                self.assertNotIn(".aidevops/", text)
+
+    def test_discovery_writes_documents_outside_the_project(self):
+        text = self.read("skills/ops-discover/SKILL.md")
+        self.assertIn("ado_artifact_root", text)
+        self.assertIn("nothing is written into the analysed project", text)
+
+    def test_discovery_records_the_gate_with_a_stated_precedence(self):
+        text = self.read("skills/ops-discover/SKILL.md")
+        self.assertIn("ado_gate_record", text)
+        self.assertIn("must not outrank", text)
+        self.assertIn("do not guess a default", text)
+
+    def test_codex_agents_write_to_the_store_not_the_project(self):
+        """Installing an instruction globally says nothing about where it
+        writes; these three used to write openspec/changes/ in the project."""
+        for name in ("worker", "tester", "reviewer"):
+            with self.subTest(agent=name):
+                text = self.read(f"codex/agents/{name}.toml")
+                self.assertNotIn("openspec/changes", text)
+                self.assertIn("ado_artifact_root", text)
+                self.assertIn("--store", text)
+
     def test_every_skill_offers_selectable_options(self):
         for path in self.skills():
             with self.subTest(skill=path.parent.name):
@@ -1956,10 +2008,11 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn("review/<substage>",
                       self.read("skills/ops-review/SKILL.md"))
 
-    def test_router_and_release_detect_an_outdated_project_copy(self):
-        for name in ("skills/ops-feature/SKILL.md", "skills/ops-ship/SKILL.md"):
-            with self.subTest(name=name):
-                self.assertIn("needs a refresh", self.read(name))
+    def test_an_outdated_project_copy_is_named_but_never_overwritten(self):
+        self.assertIn("needs a refresh", self.read("skills/ops-ship/SKILL.md"))
+        init = self.read("skills/init/SKILL.md")
+        self.assertIn("leftovers", init)
+        self.assertIn("never removed by you", init)
 
 
 class StageState(unittest.TestCase):

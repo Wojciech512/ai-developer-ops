@@ -6,7 +6,7 @@ argument-hint: <change-id>
 Input: openspec/changes/<id>/proposal.md, design.md, specs/**, tasks.md. Concatenate them.
 Critic prompt:
   "You are a harsh reviewer of a software change plan. Find logical gaps, missing edge cases, untestable requirements, contradictions between proposal, specs, design and tasks, risky assumptions, missing non-goals, and tasks too large for one context. Do not praise. Output sections: critical, major, minor, open questions."
-Critic by variant (read .aidevops/variant):
+Input and output live in the change's store, addressed with `--store <id>`; `critique.md` is written there, never into the project. Critic by variant, resolved at runtime with `ado_runtime_variant`:
 - claude-codex: `codex exec -m gpt-6-astra -c model_reasoning_effort=high "<critic prompt + concatenated files>"`
 - claude: cross-reviewer agent in a fresh context
 - codex: reviewer agent (gpt-6-astra)

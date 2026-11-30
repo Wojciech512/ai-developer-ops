@@ -1,4 +1,23 @@
 #!/usr/bin/env bash
-# Tool-agnostic gate: no push without a green `make check`.
-set -e
-if [ -f Makefile ] && grep -q '^check:' Makefile; then make -s check; fi
+# Optional gate before a push. This file is NOT installed by the tool: putting
+# it in a repository, or pointing core.hooksPath at it, is a change to your
+# repository and therefore your decision. To enable it:
+#
+#   git config core.hooksPath "$HOME/.ai-developer-ops/githooks"
+#
+# The command it runs is the one recorded for this project in the artifact
+# root, the same one the turn-ending gate uses, so the two cannot disagree.
+set -eu
+RESOLVER="${AIDEVOPS_ROOT:-$HOME/.ai-developer-ops}/scripts/aidevops-root.sh"
+[ -f "$RESOLVER" ] || exit 0
+# shellcheck source=/dev/null
+. "$RESOLVER"
+
+ado_in_use || exit 0
+
+if ! CMD="$(ado_gate_command)"; then
+  echo "pre-push: quality gate undetermined for this project; not pushing." >&2
+  echo "Record it with ado_gate_record '<command>', or run ops-discover." >&2
+  exit 1
+fi
+eval "$CMD"

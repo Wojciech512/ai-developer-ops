@@ -1,14 +1,18 @@
 ---
 name: init
-description: Initialize a repository for the ai-developer-ops process in one run. Use once per repository, right after cloning.
+description: Report what the ai-developer-ops process found in this repository and what it deliberately does not provide. Installs nothing - the process is available from the machine-wide installation. Run whenever you want the picture; it is not a prerequisite.
 disable-model-invocation: true
 ---
-ROOT = $CLAUDE_PLUGIN_ROOT if set, otherwise ~/.ai-developer-ops.
-1. Run `bash "$ROOT/scripts/init.sh"`. Read its output. Stop and report if it fails.
-2. If `openspec/` does not exist: run `openspec init` for the tools listed in .aidevops/variant (claude = Claude Code, codex = Codex, claude-codex = both). Then set the expanded profile (`openspec config profile`), run `openspec update` and `openspec validate`. If a subcommand is unknown, read `openspec --help` first.
-3. Recon: run ops-discover --onboarding. It writes docs/architecture.model.json, docs/architecture.puml, docs/ARCHITECTURE.md, docs/architecture.svg and docs/ONBOARDING.md, and reports the stack and the detected build/test/lint/run commands.
-4. Fill every TODO using the commands from the ops-discover report: Makefile targets (lint, typecheck, test, fmt-file, e2e), AGENTS.md (single-test command, conventions max 20 lines), toolchain step in the CI file. Keep AGENTS.md under 60 lines.
-5. Run `make check`. If the repo has no tests, first write characterization tests for the 3 most critical paths, then rerun.
-6. Gate test: break one assertion, run `bash .githooks/pre-push` and confirm it fails, restore it, confirm it passes.
-7. Report: files created vs kept; what needs a human: enable Claude Code Review on the GitHub repo, enable `@codex review` in Codex settings, CI secrets, trust the project so `.codex/config.toml` loads. If step 1 reported `kept    Makefile`, the project's own Makefile has no `docs` or `docs-fresh` target and `cp_if_absent` will never add one - print both recipes from `"$ROOT/templates/Makefile"` for the user to paste, and say that `make check` will not guard the diagram until they do. Commit `chore: ai-developer-ops init`.
+ROOT = $CLAUDE_PLUGIN_ROOT if set, otherwise ~/.ai-developer-ops. This skill writes nothing into the project: the process is already available, because the hooks are registered at plugin level, the skills are read from the tool tree, and the Codex agents live in the harness's own agents directory. Nothing here is a prerequisite for using the process.
+
+1. Run `bash "$ROOT/scripts/init.sh"`. Read its output: project, artifact root, variant, hosting, gate command, and the list of what the tool does not provide. Stop and report if it fails.
+2. If the gate came back UNDETERMINED, ask the human for the command that runs this project's checks and record it with `ado_gate_record '<command>'`. Until it is recorded the turn-ending gate refuses, because a gate it cannot evaluate is not a gate. Offer the candidates you can see as options to pick.
+3. Recon: run ops-discover --onboarding. It writes the architecture model, diagram source, rendered image and the descriptive document into the project's artifact root - never into the project tree - and reports the stack and the detected build/test/lint/run commands.
+4. Report, and name every boundary rather than papering over it:
+   - what the tool does not provide: server-side checks and the PR/MR description template, because the hosting reads both from the repository; the push-time gate, because enabling it changes the repository's own config.
+   - the push-time gate as an opt-in command the human may run: `git config core.hooksPath "$ROOT/githooks"`.
+   - leftovers from an older, installing version of this tool, named as removable, never removed by you.
+   - that the process rules bind mechanically through the global hooks and inside these skills, but **not** outside them. A human who wants them binding in ordinary conversation adds the text to their own instruction file; offer the text, do not write it. The same holds for redirecting a third-party instruction's output: inside these skills the path is handed over explicitly, and for an instruction the human invokes directly only a line in their global instruction file covers it.
+5. Say explicitly that nothing was created, nothing was committed, and `git status` is unchanged. Do not tell anyone to commit: there is nothing of the tool's to commit.
+
 When a decision belongs to the human, give one recommendation with its premise and the rest as options to pick through the harness's own option picker, recommendation first - never a wall of prose they have to answer in their own words. Where no picker exists, a short numbered list carries the same options.

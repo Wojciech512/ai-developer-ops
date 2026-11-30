@@ -10,18 +10,28 @@ To repo jest pluginem Claude Code (`.claude-plugin/`) i paczką skilli w standar
 - Review: `/code-review` (Claude), `codex review` (Codex), `/codex:adversarial-review` (plugin OpenAI, gdy są oba)
 - E2E: playwright-cli + Playwright Test
 - Security: plugin security Anthropic, Codex Security plugin
-- Nasze spoiwo: 7 skilli, 1 agent Claude, 4 agentów Codex, 3 hooki, szablony
+- Nasze spoiwo: 7 skilli, 1 agent Claude, 5 agentów Codex, 4 hooki pluginu, wspólny resolver korzenia artefaktów
 
-## Instalacja raz na komputer
+## Instalacja — raz na komputer i to wszystko
     git clone https://github.com/Wojciech512/ai-developer-ops ~/.ai-developer-ops
     ~/.ai-developer-ops/scripts/install.sh
 
-## Inicjalizacja projektu
-    git clone <projekt> && cd <projekt>
-    claude   ->  /ai-developer-ops:init        (Codex: codex -> $init)
+**Projektu nie trzeba inicjalizować.** Hooki są zarejestrowane na poziomie pluginu, skille czytane z drzewa narzędzia, agenci Codexa instalowani raz na maszynę — więc proces działa w każdym repozytorium od razu i **nie wnosi do niego żadnego pliku**. Wariant harnessu i hosting są wykrywane w czasie działania, nie zapisywane w projekcie.
+
+`/ai-developer-ops:init` (Codex: `$init`) jest dobrowolnym raportem, nie krokiem wstępnym: mówi, co wykrył, jaka jest bramka jakości tego projektu i czego narzędzie świadomie nie zapewnia.
+
+## Gdzie leżą artefakty
+Wszystko, co powstaje w trakcie pracy — propozycja, projekt, plan, dowody, przekazanie, diagramy, dokumenty architektury, notatki — leży poza projektem, pod `~/.ai-developer-ops/.tmp/<nazwa-katalogu-projektu>/data/`: magazyn OpenSpec w `data/openspec/` (jeden na projekt, adresowany `--store`) i warsztat `data/<funkcjonalność>/` na plany, diagramy i notatki. `.tmp/` jest ignorowane, więc nic z tego nie da się zacommitować. W projekcie powstaje wyłącznie **zamówiona zmiana produktu** i jej commit.
+
+## Bramka jakości
+Bramką jest własna komenda projektu, ustalana przez `ops-discover` w kolejności: cel kontrolny istniejącego pliku budowania, menedżer zadań ekosystemu, konfiguracja testów. Nieustalona komenda **blokuje** zakończenie tury, bo niemożność oceny nie jest zgodą — ale tylko w projekcie, dla którego istnieje powiązany korzeń artefaktów, żeby globalny hook nie blokował cudzej pracy.
+
+Kontrola przed `git push` jest opcją, nie obietnicą: jej włączenie zmienia konfigurację Twojego repozytorium, więc robisz to sam:
+
+    git config core.hooksPath ~/.ai-developer-ops/githooks
 
 ## Proces
-spec (OpenSpec) -> plan i tasks -> wykonanie w harnessie, jedno zadanie na świeży kontekst -> `make check` w hookach -> review (spec, poprawność, security, drugi model) -> PR/MR. Człowiek decyduje trzy razy: propose, plan, merge.
+spec (OpenSpec) -> plan i tasks -> wykonanie w trybie, który wybierasz przez `ops-execute` -> bramka projektu w hooku -> review (spec, poprawność, security, drugi model) -> PR/MR. Człowiek decyduje trzy razy: propose, plan, merge. Pominąć wolno każdy etap poza `proposal`, `ship` i zieloną bramką; powód ląduje w `handoff.md` i w treści PR/MR.
 
 ## Ściągawka według sytuacji
 

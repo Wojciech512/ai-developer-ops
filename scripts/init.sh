@@ -1,45 +1,52 @@
 #!/usr/bin/env bash
-# Project init, deterministic part. Run inside the target repository.
+# Project discovery, deterministic part. Run inside the target repository.
+#
+# This does NOT install anything. The process is available from the machine-wide
+# installation: hooks are registered at plugin level, skills are read from the
+# tool tree, and the Codex agents live in the harness's own agents directory.
+# What used to be copied into the project is now either detected at runtime or
+# read from the tool tree, so this script only reports what it found and what it
+# deliberately does not provide.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Run inside a git repository."; exit 1; }
-VARIANT="$("$ROOT/scripts/detect.sh")"
-REMOTE="$(git remote get-url origin 2>/dev/null || true)"
-case "$REMOTE" in *github.com*) HOST=github;; *gitlab*) HOST=gitlab;; *) HOST=other;; esac
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+	echo "Run inside a git repository."
+	exit 1
+}
+# shellcheck source=scripts/aidevops-root.sh
+. "$ROOT/scripts/aidevops-root.sh"
 
-mkdir -p .aidevops/templates docs/adr .githooks
-echo "$VARIANT" > .aidevops/variant
-echo "$HOST" > .aidevops/host
-grep -qx '.aidevops/' .gitignore 2>/dev/null || echo '.aidevops/' >> .gitignore
+VARIANT="$(ado_runtime_variant)"
+HOST="$(ado_host)"
+ARTIFACTS="$(ado_artifact_root)"
 
-cp_if_absent() { if [ -e "$2" ]; then echo "kept    $2"; else mkdir -p "$(dirname "$2")"; cp "$1" "$2"; echo "created $2"; fi; }
+ado_bind
+if GATE="$(ado_gate_record 2>/dev/null && ado_gate_command)"; then :; else GATE=""; fi
 
-cp_if_absent "$ROOT/templates/AGENTS.md" AGENTS.md
-cp_if_absent "$ROOT/templates/Makefile" Makefile
-cp "$ROOT/templates/handoff.md"  .aidevops/templates/handoff.md
-cp "$ROOT/templates/evidence.md" .aidevops/templates/evidence.md
-cp_if_absent "$ROOT/templates/pre-push" .githooks/pre-push
-chmod +x .githooks/pre-push
-git config core.hooksPath .githooks
-
-case "$HOST" in
-  github) cp_if_absent "$ROOT/templates/pull_request_template.md" .github/pull_request_template.md
-          cp_if_absent "$ROOT/templates/ci-github.yml" .github/workflows/ai-check.yml ;;
-  gitlab) cp_if_absent "$ROOT/templates/merge_request_template.md" .gitlab/merge_request_templates/Default.md
-          cp_if_absent "$ROOT/templates/ci-gitlab.yml" .gitlab-ci.yml ;;
-  *)      echo "No GitHub/GitLab remote detected: PR/MR template and CI skipped." ;;
-esac
-
-if [[ "$VARIANT" == *claude* ]]; then cp_if_absent "$ROOT/templates/settings.json" .claude/settings.json; fi
-if [[ "$VARIANT" == *codex* ]]; then
-  mkdir -p .codex/agents
-  for t in "$ROOT"/codex/agents/*.toml; do cp_if_absent "$t" ".codex/agents/$(basename "$t")"; done
-  cp_if_absent "$ROOT/codex/config.snippet.toml" .codex/config.toml
+echo "project:   $(ado_project_name)"
+echo "artifacts: $ARTIFACTS"
+echo "variant:   $VARIANT"
+echo "host:      $HOST"
+if [ -n "$GATE" ]; then
+	echo "gate:      $GATE"
+else
+	echo "gate:      UNDETERMINED - record it with: ado_gate_record '<command>'"
+	echo "           until then the turn-ending gate refuses, because it cannot evaluate."
 fi
 
-if command -v playwright-cli >/dev/null 2>&1; then
-  playwright-cli install --skills >/dev/null 2>&1 && echo "playwright skills installed" || echo "playwright-cli install --skills failed (ok to skip)"
+echo "not provided by this tool:"
+echo "  - server-side checks: CI reads them from the repository, so adding them is yours"
+echo "  - PR/MR description template: the hosting reads it from the repository too"
+echo "  - push-time gate: enabling it changes your repository config, so it is opt-in:"
+echo "      git config core.hooksPath \"$ROOT/githooks\""
+echo "  - project instruction text: offered, never written - ask the init skill for it"
+
+LEFTOVERS=""
+for p in .aidevops AGENTS.md .githooks/pre-push .claude/settings.json .codex/agents; do
+	[ -e "$p" ] && LEFTOVERS="${LEFTOVERS:+$LEFTOVERS }$p"
+done
+if [ -n "$LEFTOVERS" ]; then
+	echo "leftovers from an older, installing version of this tool (yours to remove): $LEFTOVERS"
 fi
 
 echo "INIT_DONE variant=$VARIANT host=$HOST"
-echo "Remaining for the skill: openspec init, fill TODO in AGENTS.md and Makefile, make check, gate test, commit."

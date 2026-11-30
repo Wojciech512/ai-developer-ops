@@ -3,7 +3,7 @@ name: ops-review
 description: Modular review with identical stages for any target - an OpenSpec change id, a PR or MR, a branch, a commit range, or a path. Use before merge and for any review request.
 argument-hint: <target> [--no-spec] [--no-security] [--no-cross] [--comment]
 ---
-Read .aidevops/variant and .aidevops/host. Normalize the target:
+Resolve the variant and the hosting at runtime with `scripts/aidevops-root.sh` (source it: `ado_runtime_variant`, `ado_host`, `ado_artifact_root`, `ado_gate_command`) — never from a file in the project, because the tool installs none. An unresolved value stays unresolved: say so and skip the steps that depend on it. Normalize the target:
 - change id found under openspec/changes/ → diff = current branch vs default branch; spec = that folder
 - a number, `!123` or a URL → PR/MR; spec = change id named in its description, else none
 - `A..B`, a branch name, or a path → that target; spec = none

@@ -415,43 +415,103 @@ class FormatFile(unittest.TestCase):
 
 
 class StopGate(unittest.TestCase):
-    def gate(self, cwd, env, stdin="{}"):
-        return run_script(SCRIPTS / "stop-gate.sh", env, cwd=cwd, stdin=stdin)
+    """The gate runs the project's own command, and only where the process is used.
 
-    def repo_with(self, makefile=None, dirty=True):
-        tmp = temp_dir(self)
-        env = stub_env(tmp)
-        repo = git_repo(tmp, env)
-        if makefile is not None:
-            (repo / "Makefile").write_text(makefile)
-            if not dirty:
-                commit_all(repo, env)
+    The hook is registered at plugin level, so it fires in every repository on
+    the machine. Each test builds a throwaway tool directory, which both keeps
+    the real .tmp/ clean and exercises the resolver's own path resolution.
+    """
+
+    def setUp(self):
+        self.tmp = temp_dir(self)
+        self.tool = self.tmp / "tool"
+        (self.tool / "scripts").mkdir(parents=True)
+        for name in ("aidevops-root.sh", "stop-gate.sh"):
+            shutil.copy(SCRIPTS / name, self.tool / "scripts" / name)
+        self.env = stub_env(self.tmp)
+        self.env["PATH"] = f"{self.env['PATH']}:/usr/bin:/bin:/usr/local/bin"
+
+    def gate(self, cwd, stdin="{}", env=None):
+        return run_script(self.tool / "scripts" / "stop-gate.sh",
+                          env or self.env, cwd=cwd, stdin=stdin)
+
+    def ado(self, body, cwd):
+        return subprocess.run(
+            ["bash", "-c",
+             f'. "{self.tool}/scripts/aidevops-root.sh"\n{body}\n'],
+            cwd=str(cwd), env=self.env, capture_output=True, text=True)
+
+    def project(self, command=None, dirty=True, in_use=True):
+        repo = git_repo(self.tmp, self.env)
+        (repo / "Makefile").write_text(command or "check:\n\t@true\n")
+        commit_all(repo, self.env)
+        if in_use:
+            r = self.ado("ado_gate_record", repo)
+            self.assertEqual(r.returncode, 0, r.stderr)
         if dirty:
             (repo / "wip.txt").write_text("wip\n")
-        return repo, env
+        return repo
 
     def test_noop_when_stop_hook_active(self):
-        repo, env = self.repo_with(makefile="check:\n\t@exit 1\n")
-        r = self.gate(repo, env, stdin=json.dumps({"stop_hook_active": True}))
+        repo = self.project(command="check:\n\t@exit 1\n")
+        r = self.gate(repo, stdin=json.dumps({"stop_hook_active": True}))
         self.assertEqual(r.returncode, 0)
 
-    def test_noop_without_check_target(self):
-        repo, env = self.repo_with()
-        self.assertEqual(self.gate(repo, env).returncode, 0)
+    def test_passes_in_a_repository_that_does_not_use_the_process(self):
+        """No artifact root means the process is not used here, so a global
+        hook must not block work that has nothing to do with it."""
+        repo = self.project(command="check:\n\t@exit 1\n", in_use=False)
+        self.assertEqual(self.gate(repo).returncode, 0)
 
-    def test_noop_on_clean_tree(self):
-        repo, env = self.repo_with(makefile="check:\n\t@exit 1\n", dirty=False)
-        self.assertEqual(self.gate(repo, env).returncode, 0)
+    def test_passes_on_a_clean_tree(self):
+        repo = self.project(command="check:\n\t@exit 1\n", dirty=False)
+        self.assertEqual(self.gate(repo).returncode, 0)
 
-    def test_passes_when_check_green(self):
-        repo, env = self.repo_with(makefile="check:\n\t@true\n")
-        self.assertEqual(self.gate(repo, env).returncode, 0)
+    def test_passes_when_the_gate_is_green(self):
+        self.assertEqual(self.gate(self.project()).returncode, 0)
 
-    def test_blocks_when_check_fails(self):
-        repo, env = self.repo_with(makefile="check:\n\t@exit 1\n")
-        r = self.gate(repo, env)
+    def test_blocks_when_the_gate_is_red(self):
+        repo = self.project(command="check:\n\t@exit 1\n")
+        r = self.gate(repo)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("make check FAILED", r.stderr)
+        self.assertIn("Gate FAILED", r.stderr)
+
+    def test_blocks_when_the_command_is_undetermined(self):
+        """Recorded against another configuration: cannot evaluate, so refuse."""
+        repo = self.project()
+        (repo / "Makefile").write_text("check:\n\t@echo changed\n")
+        r = self.gate(repo)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("undetermined", r.stderr)
+
+    def test_blocks_when_no_command_was_ever_recorded(self):
+        repo = git_repo(self.tmp, self.env)
+        (repo / "README.md").write_text("x\n")
+        commit_all(repo, self.env)
+        self.assertEqual(self.ado("ado_bind", repo).returncode, 0)
+        (repo / "wip.txt").write_text("wip\n")
+        r = self.gate(repo)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("undetermined", r.stderr)
+
+    def test_runs_from_a_subdirectory(self):
+        repo = self.project(command="check:\n\t@exit 1\n")
+        sub = repo / "deep" / "nested"
+        sub.mkdir(parents=True)
+        self.assertEqual(self.gate(sub).returncode, 2)
+
+    def test_blocks_when_the_recorded_runner_is_missing(self):
+        """A command whose program is absent must not read as success."""
+        repo = git_repo(self.tmp, self.env)
+        (repo / "README.md").write_text("x\n")
+        commit_all(repo, self.env)
+        self.assertEqual(
+            self.ado('ado_gate_record "definitely-not-a-program --ci"',
+                     repo).returncode, 0)
+        (repo / "wip.txt").write_text("wip\n")
+        r = self.gate(repo)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Gate FAILED", r.stderr)
 
 
 class HookRegistration(unittest.TestCase):

@@ -1,12 +1,12 @@
 # ai-developer-ops gates. Stack: bash scripts + markdown/JSON/TOML templates.
 PY := $(shell [ -x .venv/bin/python3 ] && echo .venv/bin/python3 || command -v python3)
-SH := $(shell git ls-files '*.sh') .githooks/pre-push templates/pre-push
+SH := $(shell git ls-files '*.sh') .githooks/pre-push templates/pre-push githooks/pre-push
 SHA256 := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo sha256sum)
 
 check: lint typecheck test docs-fresh
 
 lint:
-	shellcheck $(SH)
+	shellcheck -x $(SH)
 
 typecheck:
 	@for f in $(SH); do bash -n "$$f" || exit 1; done
@@ -52,22 +52,11 @@ docs-stamp:
 	 printf '%s\n' "$$digest" > docs/architecture.svg.sha256; \
 	 echo "docs: rendered docs/architecture.svg"
 
-# Binds the image to the source by content, not by mtime: git does not
-# restore mtimes, so a stale committed SVG would pass an mtime check.
+# Binds the image to the source by content, in whichever directory the
+# documents live. The logic sits in scripts/docs-fresh.sh so that a target
+# project, whose documents are in its artifact root, is checked by the same
+# mechanism as this tool, whose documents are its product.
 docs-fresh:
-	@if [ ! -f docs/architecture.puml ]; then exit 0; fi; \
-	 if [ ! -f docs/architecture.svg ]; then \
-		echo "docs/architecture.svg is missing; run make docs"; exit 1; fi; \
-	 if [ ! -f docs/architecture.svg.sha256 ]; then \
-		echo "docs/architecture.svg.sha256 is missing; run make docs"; exit 1; fi; \
-	 have=$$($(SHA256) docs/architecture.puml) || { \
-		echo "docs-fresh: $(SHA256) failed on docs/architecture.puml"; exit 1; }; \
-	 have=$$(printf '%s' "$$have" | cut -d' ' -f1); \
-	 want=$$(cat docs/architecture.svg.sha256); \
-	 if [ -z "$$have" ] || [ -z "$$want" ]; then \
-		echo "docs-fresh: empty digest; run make docs"; exit 1; fi; \
-	 if [ "$$have" != "$$want" ]; then \
-		echo "docs/architecture.svg is stale for docs/architecture.puml; run make docs"; \
-		exit 1; fi
+	@bash scripts/docs-fresh.sh
 
 .PHONY: check lint typecheck test fmt-file e2e docs docs-stamp docs-fresh
