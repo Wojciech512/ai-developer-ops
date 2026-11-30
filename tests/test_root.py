@@ -26,6 +26,10 @@ class ResolverCase(unittest.TestCase):
                 if not k.startswith(("CLAUDE", "CODEX"))}
         self.env = dict(
             base,
+            # the OpenSpec store registry is machine-wide; point it at the
+            # temp dir so tests never touch the real one
+            HOME=str(self.tmp), XDG_DATA_HOME=str(self.tmp / "share"),
+            XDG_CONFIG_HOME=str(self.tmp / "config"),
             GIT_CONFIG_NOSYSTEM="1",
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
             GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
@@ -99,6 +103,32 @@ class ArtifactRoot(ResolverCase):
         self.assertEqual(self.status(repo), before)
 
 
+class ShellPortability(ResolverCase):
+    """The resolver is sourced by hooks (bash) and by agents in the user's own
+    shell. Under zsh BASH_SOURCE is unset, which once collapsed the tool
+    directory to / and aimed artifacts at the filesystem root."""
+
+    def tool_dir_under(self, shell):
+        repo = self.repo()
+        r = subprocess.run(
+            [shell, "-c",
+             f'. "{self.tool}/scripts/aidevops-root.sh"; ado_tool_dir'],
+            cwd=str(repo), env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_bash(self):
+        self.assertEqual(self.tool_dir_under("bash"), str(self.tool))
+
+    def test_sh(self):
+        self.assertEqual(self.tool_dir_under("sh"), str(self.tool))
+
+    def test_zsh(self):
+        if not shutil.which("zsh"):
+            self.skipTest("zsh not installed")
+        self.assertEqual(self.tool_dir_under("zsh"), str(self.tool))
+
+
 class Binding(ResolverCase):
     def test_unbound_project_is_not_in_use(self):
         self.assertNotEqual(self.ado("ado_in_use", self.repo()).returncode, 0)
@@ -120,17 +150,26 @@ class Binding(ResolverCase):
                        check=True)
         self.assertNotEqual(self.ado("ado_in_use", second).returncode, 0)
 
-    def test_root_without_a_binding_file_is_not_in_use(self):
+    def test_state_without_a_binding_file_is_not_in_use(self):
         repo = self.repo()
-        root = Path(self.out("ado_artifact_root", repo))
-        root.mkdir(parents=True)
+        Path(self.out("ado_state_dir", repo)).mkdir(parents=True)
         self.assertNotEqual(self.ado("ado_in_use", repo).returncode, 0)
 
-    def test_root_removed_mid_flight_is_not_in_use(self):
+    def test_state_removed_mid_flight_is_not_in_use(self):
         repo = self.repo()
         self.out("ado_bind", repo)
-        shutil.rmtree(Path(self.out("ado_artifact_root", repo)))
+        shutil.rmtree(Path(self.out("ado_state_dir", repo)))
         self.assertNotEqual(self.ado("ado_in_use", repo).returncode, 0)
+
+    def test_tool_state_sits_above_the_store_root(self):
+        """`openspec store setup` refuses a non-empty folder, so the binding and
+        the gate must not live in the store root."""
+        repo = self.repo()
+        self.out("ado_bind", repo)
+        root = Path(self.out("ado_artifact_root", repo))
+        self.assertFalse(root.exists(), "store root must stay empty until setup")
+        for name in (".aidevops-project",):
+            self.assertTrue((root.parent / name).exists(), name)
 
 
 class Workshop(ResolverCase):

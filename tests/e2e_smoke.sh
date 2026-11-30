@@ -73,12 +73,19 @@ case "$ARTIFACTS" in
 	exit 1
 	;;
 esac
-[ -f "$ARTIFACTS/.aidevops-project" ] || {
-	echo "E2E: no binding recorded" >&2
+# the binding and the gate live one level above the store root, because
+# `openspec store setup` refuses a non-empty root
+STATE="$(dirname "$ARTIFACTS")"
+[ -f "$STATE/.aidevops-project" ] || {
+	echo "E2E: no binding recorded in $STATE" >&2
 	exit 1
 }
-[ -f "$ARTIFACTS/gate.env" ] || {
-	echo "E2E: no gate recorded" >&2
+[ -f "$STATE/gate.env" ] || {
+	echo "E2E: no gate recorded in $STATE" >&2
+	exit 1
+}
+[ -e "$ARTIFACTS" ] && {
+	echo "E2E: store root created too early; setup would refuse it" >&2
 	exit 1
 }
 
@@ -108,6 +115,6 @@ git remote add origin https://gitlab.com/example/e2e.git
 out3="$(bash "$ROOT/scripts/init.sh")"
 echo "$out3" | grep -q "INIT_DONE variant=unresolved host=gitlab"
 echo "$out3" | grep -q "gate:      UNDETERMINED"
-rm -rf "$(echo "$out3" | sed -n 's/^artifacts: //p')"
+rm -rf "$(dirname "$(echo "$out3" | sed -n 's/^artifacts: //p')")"
 
 echo "E2E_SMOKE_OK"

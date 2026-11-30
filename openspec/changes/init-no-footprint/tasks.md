@@ -4,7 +4,7 @@ Każde zadanie zawiera własny test i własną implementację, bo bramka musi by
 
 ## 1. Warunek wejścia
 
-- [ ] 1.1 Potwierdź, że `ops-feature-router` jest naprawdę scalony i zarchiwizowany: katalog `openspec/changes/archive/<data>-ops-feature-router/` istnieje, `openspec/specs/workflow-routing/spec.md` zawiera wymaganie o katalogu identyfikatorów etapów, a commit scalenia jest w historii gałęzi domyślnej. Weryfikacja: trzy wyniki w `evidence.md`. Sama obecność capability w `openspec list --specs` nie wystarcza — spec mógł zostać zsynchronizowany wcześniej.
+- [x] 1.1 Potwierdź, że `ops-feature-router` jest naprawdę scalony i zarchiwizowany: katalog `openspec/changes/archive/<data>-ops-feature-router/` istnieje, `openspec/specs/workflow-routing/spec.md` zawiera wymaganie o katalogu identyfikatorów etapów, a commit scalenia jest w historii gałęzi domyślnej. Weryfikacja: trzy wyniki w `evidence.md`. Sama obecność capability w `openspec list --specs` nie wystarcza — spec mógł zostać zsynchronizowany wcześniej.
 - [x] 1.2 Przepisz `docs/adr/0002-init-bez-sladu-w-repozytorium.md`: jego teza („`init` jest instalatorem, nie kontrybutorem") jest unieważniona, bo `init` przestaje instalować cokolwiek. Zachowaj kontekst i ustalenia empiryczne, zmień decyzję na brak instalacji i korzeń artefaktów. `docs/adr/0003` zostaje bez zmian. Weryfikacja: ADR 0002 nie twierdzi, że narzędzie instaluje cokolwiek w projekcie.
 - [x] 1.3 Usuń martwą zmianę `openspec-extras` (katalog `specs/` bez proposala i bez zadań). Weryfikacja: `openspec list` jej nie pokazuje.
 
@@ -70,8 +70,8 @@ Każde zadanie zawiera własny test i własną implementację, bo bramka musi by
 
 ## 10. Weryfikacja całości
 
-- [ ] 10.1 Uruchom bramkę jakości i zapisz wynik w `evidence.md` wraz z identyfikatorem treści kodu i odciskiem artefaktów. Weryfikacja: zielona.
-- [ ] 10.2 Dowód użyteczności: przeprowadź jedną zmianę produktu pełnym procesem w cudzym repozytorium. Weryfikacja: w projekcie zmieniły się wyłącznie pliki tej zmiany, żaden artefakt procesu; wynik w `evidence.md`.
+- [x] 10.1 Uruchom bramkę jakości i zapisz wynik w `evidence.md` wraz z identyfikatorem treści kodu i odciskiem artefaktów. Weryfikacja: zielona.
+- [x] 10.2 Dowód użyteczności: przeprowadź jedną zmianę produktu pełnym procesem w cudzym repozytorium. Weryfikacja: w projekcie zmieniły się wyłącznie pliki tej zmiany, żaden artefakt procesu; wynik w `evidence.md`.
 - [ ] 10.3 Uruchom weryfikację zgodności implementacji ze specem. Weryfikacja: werdykt PASS z oboma identyfikatorami w `evidence.md`.
 
 ## Workflow follow-up

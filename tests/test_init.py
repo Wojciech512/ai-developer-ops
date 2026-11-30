@@ -94,12 +94,16 @@ class LeavesTheProjectAlone(InitCase):
                              text=True)
         self.assertNotEqual(got.returncode, 0, got.stdout)
 
-    def test_artifacts_land_in_the_tool_tree(self):
+    def test_tool_state_lands_in_the_tool_tree(self):
+        """Discovery records state, not the store: `openspec store setup`
+        refuses a non-empty root, so the store root stays untouched here."""
         repo = self.repo(name="some-project",
                          files={"Makefile": "check:\n\t@true\n"})
         self.init(repo)
-        self.assertTrue(
-            (self.tool / ".tmp" / "some-project" / "data").is_dir())
+        state = self.tool / ".tmp" / "some-project"
+        self.assertTrue((state / ".aidevops-project").is_file())
+        self.assertTrue((state / "gate.env").is_file())
+        self.assertFalse((state / "data").exists())
 
 
 class Reports(InitCase):

@@ -7,7 +7,14 @@ set -u
 # The tool directory is this file's parent's parent. The file lives in the tool
 # tree whoever reads it, so the answer is the same for every harness and needs
 # no environment variable.
-ado_tool_dir() { (cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); }
+#
+# Resolved once, at source time, because the construct that names the current
+# file differs per shell: bash has BASH_SOURCE, zsh sets $0 to the sourced path.
+# Resolving it inside the function broke under zsh, where BASH_SOURCE is unset
+# and the path collapsed to /, so artifacts aimed at the filesystem root.
+_ADO_SELF="${BASH_SOURCE[0]:-$0}"
+_ADO_TOOL_DIR="$(cd "$(dirname "$_ADO_SELF")/.." && pwd)"
+ado_tool_dir() { printf '%s\n' "$_ADO_TOOL_DIR"; }
 
 ado_repo_root() {
 	local r
@@ -22,27 +29,69 @@ ado_project_name() {
 	basename "$r"
 }
 
-# <tool>/.tmp/<repo directory name>/data
-ado_artifact_root() {
+# Tool state for this project: the binding and the recorded gate. It sits one
+# level ABOVE the artifact root on purpose. `openspec store setup` refuses a
+# non-empty folder that is not already a healthy store, so putting our own files
+# in the store root would make creating the store impossible afterwards.
+ado_state_dir() {
 	local n
 	n="$(ado_project_name)" || return 1
-	printf '%s/.tmp/%s/data\n' "$(ado_tool_dir)" "$n"
+	printf '%s/.tmp/%s\n' "$(ado_tool_dir)" "$n"
+}
+
+# <tool>/.tmp/<repo directory name>/data - the OpenSpec store root, which gains
+# openspec/{specs,changes} from `store setup` and holds one workshop per feature.
+ado_artifact_root() {
+	local s
+	s="$(ado_state_dir)" || return 1
+	printf '%s/data\n' "$s"
 }
 
 ado_binding_file() {
-	local root
-	root="$(ado_artifact_root)" || return 1
-	printf '%s/.aidevops-project\n' "$root"
+	local s
+	s="$(ado_state_dir)" || return 1
+	printf '%s/.aidevops-project\n' "$s"
 }
 
-# Create the root and record which repository it belongs to.
+# Record which repository this state belongs to.
 ado_bind() {
-	local root bf repo
-	root="$(ado_artifact_root)" || return 1
+	local s bf repo
+	s="$(ado_state_dir)" || return 1
 	repo="$(ado_repo_root)" || return 1
 	bf="$(ado_binding_file)" || return 1
-	mkdir -p "$root" || return 1
+	mkdir -p "$s" || return 1
 	printf '%s\n' "$repo" >"$bf"
+}
+
+# The registry is machine-wide, so the id carries a digest of the root: two
+# projects with the same directory name must not fight over one entry.
+ado_store_id() {
+	local root d
+	root="$(ado_artifact_root)" || return 1
+	d="$(printf '%s' "$root" | ado_sha256 | cut -c1-8)"
+	printf '%s-%s\n' "$(ado_project_name)" "$d"
+}
+
+# Create the OpenSpec store on first use, while its root is still empty.
+# `setup` creates and registers; `register` only adopts an existing store, and
+# `--no-init-git` keeps a repository from appearing inside the tool's own.
+# Order matters: setup refuses a non-empty root, so this runs before anything
+# else writes into it - which is why the workshop asks for it first.
+ado_store_ensure() {
+	local root
+	root="$(ado_artifact_root)" || return 1
+	[ -d "$root/openspec" ] && return 0
+	mkdir -p "$root" || return 1
+	if ! openspec store setup "$(ado_store_id)" --path "$root" --no-init-git \
+		>/dev/null 2>&1; then
+		echo "aidevops: could not create the OpenSpec store at $root" >&2
+		echo "aidevops: setup refuses a non-empty root that is not already a store" >&2
+		return 1
+	fi
+	[ -d "$root/openspec" ] || {
+		echo "aidevops: store setup reported success but left no openspec/ in $root" >&2
+		return 1
+	}
 }
 
 # 0 when the root exists and belongs to the current repository. A missing root
@@ -50,9 +99,9 @@ ado_bind() {
 # here, so a global mechanism must not act. Two repositories can share a
 # directory name, and without this check the second would run the first's gate.
 ado_in_use() {
-	local root bf repo
-	root="$(ado_artifact_root)" || return 1
-	[ -d "$root" ] || return 1
+	local s bf repo
+	s="$(ado_state_dir)" || return 1
+	[ -d "$s" ] || return 1
 	bf="$(ado_binding_file)" || return 1
 	[ -f "$bf" ] || return 1
 	repo="$(ado_repo_root)" || return 1
@@ -68,11 +117,21 @@ ado_workshop() { # <feature>
   name="${1:-}"
   [ -n "$name" ] || return 1
   case "$name" in
-  openspec | .openspec-store) return 1 ;;
-  */* | *\\*) return 1 ;;
-  . | ..) return 1 ;;
+  openspec | .openspec-store)
+    echo "aidevops: '$name' is reserved for the store" >&2
+    return 1
+    ;;
+  */* | *\\* | . | ..)
+    echo "aidevops: refusing workshop name '$name'" >&2
+    return 1
+    ;;
   esac
+  ado_store_ensure || {
+    echo "aidevops: no workshop for '$name' without a store" >&2
+    return 1
+  }
   root="$(ado_artifact_root)" || return 1
+  mkdir -p "$root/$name" || return 1
   printf '%s/%s\n' "$root" "$name"
 }
 
@@ -103,9 +162,9 @@ ado_config_digest() {
 }
 
 ado_gate_file() {
-	local root
-	root="$(ado_artifact_root)" || return 1
-	printf '%s/gate.env\n' "$root"
+	local s
+	s="$(ado_state_dir)" || return 1
+	printf '%s/gate.env\n' "$s"
 }
 
 ado_gate_value() { # <key>
