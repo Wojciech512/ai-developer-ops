@@ -1747,6 +1747,586 @@ class Integrations(unittest.TestCase):
                 self.assertLessEqual(len(lines), 60, f"{name}: {len(lines)}")
 
 
+class WorkflowRouting(unittest.TestCase):
+    """ops-feature is a router: it recommends, the human chooses, skips leave a trace."""
+
+    STAGES = ("proposal", "critique", "plan", "implement", "verify",
+              "review", "ship", "archive-refresh")
+
+    def read(self, relative):
+        return (REPO / relative).read_text()
+
+    def skills(self):
+        paths = sorted((REPO / "skills").glob("*/SKILL.md"))
+        self.assertGreaterEqual(len(paths), 7, "expected at least 7 skills")
+        return paths
+
+    # --- templates carry the bookkeeping the router needs ---
+
+    def test_handoff_template_carries_the_skipped_field(self):
+        for name in ("templates/handoff.md", ".aidevops/templates/handoff.md"):
+            with self.subTest(name=name):
+                self.assertIn("skipped: none", self.read(name))
+
+    def test_evidence_template_identifies_the_reviewed_content(self):
+        for name in ("templates/evidence.md", ".aidevops/templates/evidence.md"):
+            with self.subTest(name=name):
+                text = self.read(name)
+                self.assertGreaterEqual(text.count("tree:"), 4, name)
+                self.assertIn("rev:", text)
+
+    def test_pr_and_mr_templates_carry_the_skipped_gates_line(self):
+        for name in ("templates/pull_request_template.md",
+                     "templates/merge_request_template.md",
+                     ".github/pull_request_template.md"):
+            with self.subTest(name=name):
+                self.assertIn("Pominięte bramki:", self.read(name))
+
+    # --- project instructions ---
+
+    def test_agents_drops_the_fresh_context_mandate_but_keeps_tdd(self):
+        for name in ("templates/AGENTS.md", "AGENTS.md"):
+            with self.subTest(name=name):
+                text = self.read(name)
+                self.assertNotIn("jeden świeży kontekst", text)
+                self.assertIn("TDD", text)
+
+    def test_agents_dod_names_the_skip_exception(self):
+        for name in ("templates/AGENTS.md", "AGENTS.md"):
+            with self.subTest(name=name):
+                self.assertIn("pominięty z zapisanym powodem", self.read(name))
+
+    def test_agents_carries_the_brevity_rule(self):
+        for name in ("templates/AGENTS.md", "AGENTS.md"):
+            with self.subTest(name=name):
+                self.assertIn("Prowadź wynikiem", self.read(name))
+
+    # --- ops-execute owns the mode question ---
+
+    def test_ops_execute_offers_four_modes(self):
+        text = self.read("skills/ops-execute/SKILL.md")
+        for mode in ("subagent-driven-development", "executing-plans",
+                     "manual", "worker"):
+            with self.subTest(mode=mode):
+                self.assertIn(mode, text)
+
+    def test_ops_execute_is_not_model_invocable(self):
+        self.assertIn("disable-model-invocation: true",
+                      self.read("skills/ops-execute/SKILL.md"))
+
+    def test_ops_execute_is_the_only_owner_of_the_mode_question(self):
+        self.assertIn("the only place that asks for the mode",
+                      self.read("skills/ops-execute/SKILL.md"))
+
+    def test_ops_execute_runs_without_a_change_directory(self):
+        self.assertIn("without a change directory",
+                      self.read("skills/ops-execute/SKILL.md").lower())
+
+    # --- the router ---
+
+    def test_ops_feature_stops_for_a_human_choice(self):
+        text = self.read("skills/ops-feature/SKILL.md")
+        self.assertIn("Alternatives:", text)
+        self.assertIn("Wait for the choice", text)
+
+    def test_ops_feature_lists_the_stage_id_catalog(self):
+        text = self.read("skills/ops-feature/SKILL.md")
+        for stage in self.STAGES:
+            with self.subTest(stage=stage):
+                self.assertIn(stage, text)
+
+    def test_ops_feature_names_the_three_non_skippable_stages(self):
+        text = self.read("skills/ops-feature/SKILL.md")
+        self.assertIn("Non-skippable:", text)
+        marker = text.index("Non-skippable:")
+        clause = text[marker:marker + 400]
+        for stage in ("proposal", "ship", "make check"):
+            with self.subTest(stage=stage):
+                self.assertIn(stage, clause)
+
+    def test_ops_feature_forbids_proposing_a_skip(self):
+        self.assertIn("Never propose a skip",
+                      self.read("skills/ops-feature/SKILL.md"))
+
+    def test_ops_feature_delegates_the_mode_question(self):
+        text = self.read("skills/ops-feature/SKILL.md")
+        self.assertIn("ops-execute", text)
+        self.assertNotIn("subagent-driven-development", text)
+
+    def test_ops_feature_records_a_skip_with_its_reason(self):
+        text = self.read("skills/ops-feature/SKILL.md")
+        self.assertIn("skipped", text)
+        self.assertIn("reason", text)
+
+    # --- the release skill reads stage state, not section presence ---
+
+    def test_ops_ship_requires_a_result_or_an_explicit_skip(self):
+        self.assertIn("a current PASS or an explicit skip",
+                      self.read("skills/ops-ship/SKILL.md"))
+
+    def test_ops_ship_names_exactly_the_two_passing_states(self):
+        text = self.read("skills/ops-ship/SKILL.md")
+        self.assertIn("exactly two of them let a release through", text)
+        self.assertIn("`passed with current evidence` and "
+                      "`skipped with a reason`", text)
+        self.assertIn("unknown stage both stop it", text)
+
+    def test_ops_ship_treats_a_stale_verdict_as_unresolved(self):
+        text = self.read("skills/ops-ship/SKILL.md")
+        self.assertIn("stale", text)
+        self.assertIn("git rev-parse <sha>^{tree}", text)
+
+    def test_ops_ship_settles_archive_refresh_before_the_pr_body(self):
+        text = self.read("skills/ops-ship/SKILL.md")
+        self.assertIn("archive-refresh", text)
+        self.assertLess(text.index("archive-refresh"),
+                        text.index("pr-body.md"))
+
+    def test_ops_ship_compares_like_for_like_and_never_against_head(self):
+        text = self.read("skills/ops-ship/SKILL.md")
+        self.assertIn("one comparison of normalised git tree ids", text)
+        self.assertIn("deadlock the release", text)
+        self.assertNotIn("git diff --quiet <sha> HEAD", text)
+        self.assertNotIn("with HEAD using", text)
+
+    def test_the_identity_procedure_has_a_single_source(self):
+        """ops-ship points at ops-review's procedure instead of restating it."""
+        ship = self.read("skills/ops-ship/SKILL.md")
+        review = self.read("skills/ops-review/SKILL.md")
+        self.assertIn("git write-tree", review)
+        self.assertNotIn("git write-tree", ship)
+        self.assertIn("procedure `ops-review` defines", ship)
+
+    def test_the_identity_procedure_is_root_anchored(self):
+        review = self.read("skills/ops-review/SKILL.md")
+        self.assertIn("git rev-parse --show-toplevel", review)
+        self.assertIn("git rm -rf --cached", review)
+        self.assertIn("':(exclude,top)", review)
+        self.assertIn("set -e", review)
+        self.assertIn("silently wrong id", review)
+
+    def test_a_stage_that_was_run_drops_its_skip_entry(self):
+        for name in ("skills/ops-feature/SKILL.md", "skills/ops-ship/SKILL.md"):
+            with self.subTest(name=name):
+                self.assertIn("replace", self.read(name).lower())
+
+    def test_the_dod_exception_excludes_an_unresolved_finding(self):
+        for name in ("templates/AGENTS.md", "AGENTS.md"):
+            with self.subTest(name=name):
+                self.assertIn("nie zostawił nierozwiązanego ustalenia",
+                              self.read(name))
+
+    def test_ops_review_identifies_what_it_actually_reviewed(self):
+        text = self.read("skills/ops-review/SKILL.md")
+        self.assertIn("the content you actually reviewed", text)
+        self.assertIn("never local HEAD", text)
+        self.assertIn("git write-tree", text)
+
+    def test_ops_execute_limits_the_worker_mode_to_a_change(self):
+        self.assertIn("unavailable for work that has no change",
+                      self.read("skills/ops-execute/SKILL.md"))
+
+    def test_handoff_status_lists_the_value_ops_ship_sets(self):
+        for name in ("templates/handoff.md", ".aidevops/templates/handoff.md"):
+            with self.subTest(name=name):
+                self.assertIn("ready-to-push", self.read(name))
+
+    def test_ops_ship_hands_over_a_command_that_actually_runs(self):
+        """gh and glab both refuse to create non-interactively without a title."""
+        text = self.read("skills/ops-ship/SKILL.md")
+        for line in text.splitlines():
+            if "pr create" in line or "mr create" in line:
+                with self.subTest(line=line.strip()):
+                    self.assertIn("--title", line)
+
+    def test_ops_ship_reports_deviations_without_a_placeholder(self):
+        self.assertIn("without a placeholder",
+                      self.read("skills/ops-ship/SKILL.md"))
+
+    # --- rules that every skill carries ---
+
+    def test_every_skill_offers_selectable_options(self):
+        for path in self.skills():
+            with self.subTest(skill=path.parent.name):
+                text = path.read_text()
+                self.assertIn("options to pick", text)
+                self.assertIn("option picker", text)
+
+    def test_ops_review_records_substage_skips(self):
+        self.assertIn("review/<substage>",
+                      self.read("skills/ops-review/SKILL.md"))
+
+    def test_router_and_release_detect_an_outdated_project_copy(self):
+        for name in ("skills/ops-feature/SKILL.md", "skills/ops-ship/SKILL.md"):
+            with self.subTest(name=name):
+                self.assertIn("needs a refresh", self.read(name))
+
+
+class StageState(unittest.TestCase):
+    """A stage is passed, failed, skipped with a reason, or unknown."""
+
+    STAGE_IDS = ("proposal", "critique", "plan", "implement", "verify",
+                 "review", "ship", "archive-refresh")
+
+    SUBSTAGES = ("spec", "correctness", "security", "cross")
+
+    def known(self, stage):
+        stage = stage.strip()
+        head, slash, tail = stage.partition("/")
+        if slash:
+            return head == "review" and tail in self.SUBSTAGES
+        return stage in self.STAGE_IDS
+
+    def handoff(self, skipped):
+        return (f"owner: claude\nstatus: implementing\nbranch: feat/x\n"
+                f"next_action: x\nblockers: none\nskipped: {skipped}\n")
+
+    def parse_skipped(self, text):
+        """The reading rule the skills describe: field absent means none."""
+        out = {}
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if not line.startswith("skipped:"):
+                continue
+            inline = line.split(":", 1)[1].strip()
+            if inline and inline != "none":
+                stage, _, reason = inline.partition(":")
+                if self.known(stage) and reason.strip():
+                    out[stage.strip()] = reason.strip()
+            for rest in lines[i + 1:]:
+                if not rest.startswith("- "):
+                    break
+                stage, _, reason = rest[2:].partition(":")
+                if self.known(stage) and reason.strip():
+                    out[stage.strip()] = reason.strip()
+            break
+        return out
+
+    def test_missing_field_reads_as_none(self):
+        text = "owner: human\nstatus: proposed\n"
+        self.assertEqual(self.parse_skipped(text), {})
+
+    def test_a_skip_needs_a_reason_to_count(self):
+        self.assertEqual(self.parse_skipped(self.handoff("review:")), {})
+
+    def test_a_skip_with_a_reason_is_recorded(self):
+        got = self.parse_skipped(self.handoff("review: zmiana tylko w docs"))
+        self.assertEqual(got, {"review": "zmiana tylko w docs"})
+
+    def test_an_id_outside_the_catalog_is_not_a_skip(self):
+        self.assertEqual(self.parse_skipped(self.handoff("refaktor: bo tak")),
+                         {})
+
+    def test_a_review_substage_id_is_accepted(self):
+        got = self.parse_skipped(self.handoff("review/security: brak ścieżki"))
+        self.assertEqual(got, {"review/security": "brak ścieżki"})
+
+    def test_an_unknown_review_substage_is_rejected(self):
+        self.assertEqual(
+            self.parse_skipped(self.handoff("review/perf: bo tak")), {})
+
+    def test_several_skips_are_listed_one_per_line(self):
+        text = (self.handoff("none").replace(
+            "skipped: none",
+            "skipped:\n- critique: jedna linia w README"
+            "\n- verify: brak ścieżki e2e"))
+        self.assertEqual(self.parse_skipped(text), {
+            "critique": "jedna linia w README",
+            "verify": "brak ścieżki e2e"})
+
+
+class ReleaseDecision(unittest.TestCase):
+    """The rule ops-ship applies: pass only on a current PASS or a reasoned skip."""
+
+    REQUIRED = ("check", "review", "security", "spec")
+
+    def decide(self, stages, current):
+        """stages: id -> dict(verdict=, identity=, skipped=, findings=).
+
+        Returns (allowed, blocking) the way the skill describes it: a stage
+        passes when it holds a PASS whose identity still matches `current`,
+        or a skip with a reason that left no unresolved finding.
+        """
+        blocking = []
+        for sid in self.REQUIRED:
+            s = stages.get(sid) or {}
+            if s.get("findings"):
+                blocking.append((sid, "failed"))
+                continue
+            if s.get("skipped"):
+                if sid == "check":
+                    blocking.append((sid, "not skippable"))
+                elif str(s["skipped"]).strip():
+                    continue
+                else:
+                    blocking.append((sid, "unknown"))
+                continue
+            if s.get("verdict") != "PASS":
+                blocking.append((sid, "unknown"))
+            elif not s.get("identity"):
+                blocking.append((sid, "unknown"))
+            elif s["identity"] != current:
+                blocking.append((sid, "stale"))
+        return (not blocking), blocking
+
+    def all_passed(self, identity="abc123"):
+        return {k: {"verdict": "PASS", "identity": identity}
+                for k in self.REQUIRED}
+
+    def test_every_stage_passed_and_current_releases(self):
+        allowed, blocking = self.decide(self.all_passed(), "abc123")
+        self.assertTrue(allowed, blocking)
+
+    def test_a_stage_never_run_blocks(self):
+        stages = self.all_passed()
+        del stages["review"]
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertIn(("review", "unknown"), blocking)
+
+    def test_a_reasoned_skip_releases(self):
+        stages = self.all_passed()
+        stages["security"] = {"skipped": "zmiana tylko w instrukcjach"}
+        allowed, _ = self.decide(stages, "abc123")
+        self.assertTrue(allowed)
+
+    def test_a_skip_without_a_reason_blocks(self):
+        stages = self.all_passed()
+        stages["security"] = {"skipped": "   "}
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertIn(("security", "unknown"), blocking)
+
+    def test_a_skip_does_not_cover_an_unresolved_finding(self):
+        stages = self.all_passed()
+        stages["review"] = {"skipped": "nie chcę teraz",
+                            "findings": ["BLOCKER x.py:1"]}
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertIn(("review", "failed"), blocking)
+
+    def test_the_quality_gate_is_never_skippable(self):
+        stages = self.all_passed()
+        stages["check"] = {"skipped": "wolno mi"}
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertIn(("check", "not skippable"), blocking)
+
+    def test_a_verdict_from_other_content_is_stale(self):
+        stages = self.all_passed(identity="old999")
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertEqual({r for _, r in blocking}, {"stale"})
+
+    def test_a_verdict_without_an_identity_is_unknown_not_stale(self):
+        stages = self.all_passed()
+        stages["spec"] = {"verdict": "PASS"}
+        allowed, blocking = self.decide(stages, "abc123")
+        self.assertFalse(allowed)
+        self.assertIn(("spec", "unknown"), blocking)
+
+    def test_rerunning_a_stale_stage_against_current_content_releases(self):
+        stages = self.all_passed(identity="old999")
+        for sid in self.REQUIRED:
+            stages[sid] = {"verdict": "PASS", "identity": "abc123"}
+        allowed, _ = self.decide(stages, "abc123")
+        self.assertTrue(allowed)
+
+
+class ContentIdentity(unittest.TestCase):
+    """The tree id ops-review records must identify released content exactly."""
+
+    EXCLUDE = "openspec/changes/x"
+
+    # the command the skills document, kept here verbatim so the test fails
+    # if the documented one stops working
+    TREE_CMD = (
+        'set -e; cd "$(git rev-parse --show-toplevel)"; idx=$(mktemp); '
+        'GIT_INDEX_FILE="$idx" git read-tree "$1"; '
+        'GIT_INDEX_FILE="$idx" git rm -rf --cached -q --ignore-unmatch '
+        "-- ':(top)%s'; "
+        'if [ "$2" = worktree ]; then GIT_INDEX_FILE="$idx" git add -A '
+        "-- ':/' ':(exclude,top)%s'; fi; "
+        'GIT_INDEX_FILE="$idx" git write-tree; rm -f "$idx"')
+
+    def git(self, repo, *args):
+        r = subprocess.run(("git", "-C", str(repo)) + args, capture_output=True,
+                           text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def norm(self, revision="HEAD", worktree=True, cwd=None):
+        """Run the procedure the skills document, on either input."""
+        script = self.TREE_CMD % (self.EXCLUDE, self.EXCLUDE)
+        r = subprocess.run(
+            ["bash", "-c", script, "_", revision,
+             "worktree" if worktree else "revision"],
+            cwd=str(cwd or self.repo), capture_output=True, text=True,
+            env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip().splitlines()[-1]
+
+    def tree_id(self, repo):
+        return self.norm(cwd=repo)
+
+    def setUp(self):
+        self.env = dict(env_without_git(), GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        self.repo = temp_dir(self)
+        self.git(self.repo, "init", "-q")
+        (self.repo / "a.py").write_text("a1\n")
+        (self.repo / "b.py").write_text("b1\n")
+        self.book = self.repo / self.EXCLUDE
+        self.book.mkdir(parents=True)
+        (self.book / "evidence.md").write_text("PASS\n")
+        (self.repo / "sub").mkdir()
+        (self.repo / "sub" / "s.py").write_text("s1\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "base")
+
+    def test_an_uncommitted_change_has_its_own_identity(self):
+        before = self.tree_id(self.repo)
+        (self.repo / "a.py").write_text("a2\n")
+        self.assertNotEqual(before, self.tree_id(self.repo))
+
+    def test_committing_an_unrelated_file_changes_the_identity(self):
+        """A digest of `git diff HEAD` would miss this; a tree id must not."""
+        (self.repo / "a.py").write_text("a2\n")
+        reviewed = self.tree_id(self.repo)
+        (self.repo / "b.py").write_text("b2\n")
+        self.git(self.repo, "add", "b.py")
+        self.git(self.repo, "commit", "-qm", "commit only b")
+        self.assertNotEqual(reviewed, self.tree_id(self.repo))
+
+    def test_bookkeeping_churn_does_not_change_the_identity(self):
+        (self.repo / "a.py").write_text("a2\n")
+        before = self.tree_id(self.repo)
+        (self.book / "handoff.md").write_text("skipped: none\n")
+        self.assertEqual(before, self.tree_id(self.repo))
+
+    def test_committing_bookkeeping_does_not_change_the_identity(self):
+        """read-tree alone would keep it; `git rm --cached` is why this holds."""
+        (self.repo / "a.py").write_text("a2\n")
+        before = self.tree_id(self.repo)
+        (self.book / "evidence.md").write_text("PASS, review A\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "bookkeeping only")
+        self.assertEqual(before, self.tree_id(self.repo))
+
+    def test_running_from_a_subdirectory_gives_the_same_identity(self):
+        """`git add -A -- .` from a subdirectory would drop outside changes."""
+        (self.repo / "a.py").write_text("a2\n")
+        from_root = self.norm()
+        from_sub = self.norm(cwd=self.repo / "sub")
+        self.assertEqual(from_root, from_sub)
+
+    def test_a_revision_needs_the_same_normalisation_not_a_plain_tree(self):
+        head = self.git(self.repo, "rev-parse", "HEAD")
+        normalised = self.norm(revision=head, worktree=False)
+        plain = self.git(self.repo, "rev-parse", head + "^{tree}")
+        self.assertNotEqual(normalised, plain)
+        self.assertEqual(normalised, self.norm())
+
+    def test_an_older_revision_normalises_despite_bookkeeping_churn(self):
+        """`git rm --cached` refuses this case without -f, so the id would
+        silently keep the bookkeeping and never match."""
+        old = self.git(self.repo, "rev-parse", "HEAD")
+        (self.book / "evidence.md").write_text("PASS, later run\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "bookkeeping moved on")
+        # code never changed, so the old revision must still match the release
+        self.assertEqual(self.norm(revision=old, worktree=False), self.norm())
+
+    def test_a_rev_verdict_goes_stale_only_when_the_code_moves(self):
+        old = self.git(self.repo, "rev-parse", "HEAD")
+        verdict = {"review": {"verdict": "PASS",
+                              "identity": self.norm(revision=old,
+                                                    worktree=False)}}
+        decide = ReleaseDecision()
+        decide.REQUIRED = ("review",)
+        allowed, _ = decide.decide(verdict, self.norm())
+        self.assertTrue(allowed, "bookkeeping-only history must not go stale")
+        (self.repo / "a.py").write_text("a2\n")
+        allowed, blocking = decide.decide(verdict, self.norm())
+        self.assertFalse(allowed)
+        self.assertEqual(blocking, [("review", "stale")])
+
+    def test_an_untracked_file_changes_the_identity(self):
+        before = self.tree_id(self.repo)
+        (self.repo / "new.py").write_text("n\n")
+        self.assertNotEqual(before, self.tree_id(self.repo))
+
+    def test_rerunning_on_unchanged_content_repeats_the_identity(self):
+        (self.repo / "a.py").write_text("a2\n")
+        self.assertEqual(self.tree_id(self.repo), self.tree_id(self.repo))
+
+    def test_a_rev_resolves_to_a_tree_for_comparison(self):
+        """`rev: <sha>` of a remote head must not cover a local commit on top."""
+        remote_head = self.git(self.repo, "rev-parse", "HEAD")
+        reviewed = self.git(self.repo, "rev-parse", remote_head + "^{tree}")
+        (self.repo / "a.py").write_text("a2\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "local commit on top")
+        self.assertNotEqual(reviewed, self.tree_id(self.repo))
+        self.assertEqual(
+            remote_head,
+            self.git(self.repo, "rev-parse", remote_head))
+
+    def test_identity_lines_are_read_back_from_a_prepared_evidence_file(self):
+        ev = self.repo / "evidence.md"
+        ev.write_text("# Evidence: x\n## review A (poprawność)\nPASS\n"
+                      "tree: abc123\n## security\nPASS\n"
+                      "rev: deadbee\n## spec\nPASS\n")
+        found = {}
+        section = None
+        for line in ev.read_text().splitlines():
+            if line.startswith("## "):
+                section = line[3:].strip()
+            elif line.startswith(("tree:", "rev:")) and section:
+                kind, _, value = line.partition(":")
+                found[section] = (kind, value.strip())
+        self.assertEqual(found["review A (poprawność)"], ("tree", "abc123"))
+        self.assertEqual(found["security"], ("rev", "deadbee"))
+        self.assertNotIn("spec", found)  # no identity line -> unknown
+
+    def test_a_prepared_change_is_decided_from_its_real_identity(self):
+        """evidence + handoff + the live tree id drive the release decision."""
+        (self.repo / "a.py").write_text("a2\n")
+        current = self.tree_id(self.repo)
+        (self.book / "evidence.md").write_text(
+            "## make check\nOK\ntree: %s\n"
+            "## review A (poprawność)\nPASS\ntree: %s\n"
+            "## spec\nPASS\ntree: %s\n" % (current, current, current))
+        (self.book / "handoff.md").write_text(
+            "owner: claude\nskipped:\n- security: zmiana tylko w instrukcjach\n")
+        stages = {}
+        section = None
+        for line in (self.book / "evidence.md").read_text().splitlines():
+            if line.startswith("## "):
+                section = line[3:].split(" ")[0]
+                stages[section] = {}
+            elif line.startswith("tree:") and section:
+                stages[section]["identity"] = line.split(":", 1)[1].strip()
+            elif line.strip() in ("PASS", "OK") and section:
+                stages[section]["verdict"] = "PASS"
+        stages["check"] = {"verdict": "PASS",
+                           "identity": stages.pop("make")["identity"]}
+        stages["review"] = stages.pop("review")
+        for line in (self.book / "handoff.md").read_text().splitlines():
+            if line.startswith("- "):
+                sid, _, reason = line[2:].partition(":")
+                stages[sid.strip()] = {"skipped": reason.strip()}
+        allowed, blocking = ReleaseDecision().decide(stages, current)
+        self.assertTrue(allowed, blocking)
+        # move the code: every verdict must go stale at once
+        (self.repo / "a.py").write_text("a3\n")
+        allowed, blocking = ReleaseDecision().decide(
+            stages, self.tree_id(self.repo))
+        self.assertFalse(allowed)
+        self.assertEqual({r for _, r in blocking}, {"stale"})
+
+
 class ReviewFindings(PreserveCase):
     """Regressions for defects found in review. Each failed before its fix."""
 
