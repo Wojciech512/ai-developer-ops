@@ -1714,8 +1714,8 @@ class Integrations(unittest.TestCase):
 class WorkflowRouting(unittest.TestCase):
     """ops-feature is a router: it recommends, the human chooses, skips leave a trace."""
 
-    STAGES = ("proposal", "critique", "plan", "implement", "verify",
-              "review", "ship", "archive-refresh")
+    STAGES = ("proposal", "critique", "design-diagram", "plan", "implement",
+              "verify", "review", "ship", "archive-refresh")
 
     def read(self, relative):
         return (REPO / relative).read_text()
@@ -1791,6 +1791,26 @@ class WorkflowRouting(unittest.TestCase):
         text = self.read("skills/ops-feature/SKILL.md")
         self.assertIn("Alternatives:", text)
         self.assertIn("Wait for the choice", text)
+
+    def test_the_stage_catalogue_is_the_same_in_every_place_that_holds_it(self):
+        """The catalogue lives in the skill and in three test tuples. Nothing
+        forced them to agree, so adding a stage could leave them inconsistent."""
+        from tests.test_render_arch import ReleaseDecision, StageState
+        text = self.read("skills/ops-feature/SKILL.md")
+        line = [ln for ln in text.splitlines()
+                if ln.startswith("Stage ids")][0]
+        in_skill = set(re.findall(r"`([a-z-]+)`", line.split("Review substages")[0]))
+        self.assertEqual(in_skill, set(self.STAGES), "skill vs WorkflowRouting")
+        self.assertEqual(set(StageState.STAGE_IDS), set(self.STAGES),
+                         "StageState vs WorkflowRouting")
+        # REQUIRED names the gates a release needs settled, which is not the
+        # stage catalogue: it mixes the quality gate with review substages.
+        substages = {"spec", "correctness", "security", "cross"}
+        allowed = set(self.STAGES) | substages | {"check"}
+        self.assertTrue(
+            set(ReleaseDecision.REQUIRED) <= allowed,
+            "ReleaseDecision requires something that is neither a stage, a "
+            "review substage, nor the quality gate")
 
     def test_ops_feature_lists_the_stage_id_catalog(self):
         text = self.read("skills/ops-feature/SKILL.md")
@@ -2011,11 +2031,95 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn("never removed by you", init)
 
 
+class DesignDiagram(unittest.TestCase):
+    """ops-architect designs before the plan and writes nothing in the project."""
+
+    PALETTE = ("#181818", "#E2E2F0", "#E8F0FE", "#FFF3E0", "#EEF7EE",
+               "#FDF6F6", "#F4F4F4")
+    AREAS = ("entry points", "data and stores", "external integrations",
+             "deployment and environment", "security and limits")
+
+    def setUp(self):
+        self.text = (REPO / "skills" / "ops-architect" / "SKILL.md").read_text()
+
+    def test_it_is_invoked_explicitly_not_by_model_matching(self):
+        self.assertIn("disable-model-invocation: true", self.text)
+
+    def test_recognition_covers_five_disjoint_read_only_areas(self):
+        for area in self.AREAS:
+            with self.subTest(area=area):
+                self.assertIn(area, self.text)
+        self.assertIn("read-only", self.text)
+        self.assertIn("None of them may write", self.text)
+
+    def test_contexts_do_not_exchange_findings_before_submitting(self):
+        self.assertIn("before submitting its own", self.text)
+
+    def test_classification_comes_from_recognition_not_from_the_wording(self):
+        self.assertIn("never from how the task was worded", self.text)
+        self.assertIn("named as two pieces", self.text)
+
+    def test_external_sources_only_for_something_new(self):
+        self.assertIn("Context7", self.text)
+        self.assertIn("names its source", self.text)
+        self.assertIn("ungrounded", self.text)
+
+    def test_elements_are_built_one_at_a_time(self):
+        self.assertIn("one at a time", self.text)
+        self.assertIn("Never generate the whole diagram in one step", self.text)
+        self.assertIn("does not invalidate what was accepted", self.text)
+
+    def test_a_schema_the_human_brings_is_the_starting_point(self):
+        self.assertIn("never redraw it from scratch", self.text)
+        self.assertIn("do not quietly correct it", self.text)
+
+    def test_three_diagram_types_are_offered_with_a_reason(self):
+        for kind in ("sequence", "components", "C4 levels"):
+            with self.subTest(kind=kind):
+                self.assertIn(kind, self.text)
+        self.assertIn("justify it", self.text)
+
+    def test_the_sequence_style_is_given_by_value(self):
+        for colour in self.PALETTE:
+            with self.subTest(colour=colour):
+                self.assertIn(colour, self.text)
+        self.assertIn("grouped by deployment unit", self.text)
+        self.assertIn("sans-serif", self.text)
+
+    def test_a_type_without_a_source_pattern_needs_approval_first(self):
+        self.assertIn("present the proposed style for approval", self.text)
+        self.assertIn("never adopt a convention of your own", self.text)
+
+    def test_it_writes_through_the_store_path_helper(self):
+        self.assertIn("ado_store_path", self.text)
+        self.assertIn("impossible to create afterwards", self.text)
+
+    def test_it_writes_nothing_into_the_project(self):
+        self.assertIn("nothing of the tool's is written into the project",
+                      self.text)
+
+    def test_rendering_stamps_before_it_checks(self):
+        self.assertIn("--stamp", self.text)
+        self.assertLess(self.text.index("--stamp"),
+                        self.text.index('docs-fresh.sh" "<dir>"` to confirm'))
+
+    def test_a_missing_renderer_degrades_instead_of_failing(self):
+        self.assertIn("the stage counts as done", self.text)
+        self.assertIn("which tool is missing", self.text)
+
+    def test_the_human_may_end_work_here(self):
+        self.assertIn("may end work on the change here", self.text)
+        self.assertIn("do not move to the plan until they say so", self.text)
+
+    def test_copying_into_the_project_is_left_to_the_human(self):
+        self.assertIn("leave the copying to them", self.text)
+
+
 class StageState(unittest.TestCase):
     """A stage is passed, failed, skipped with a reason, or unknown."""
 
-    STAGE_IDS = ("proposal", "critique", "plan", "implement", "verify",
-                 "review", "ship", "archive-refresh")
+    STAGE_IDS = ("proposal", "critique", "design-diagram", "plan",
+                 "implement", "verify", "review", "ship", "archive-refresh")
 
     SUBSTAGES = ("spec", "correctness", "security", "cross")
 
