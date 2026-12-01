@@ -66,6 +66,18 @@
       "label": "magazyn artefaktow (poza projektem)",
       "layer": "data",
       "path": ".tmp"
+    },
+    {
+      "id": "Architect",
+      "label": "ops-architect (etap design-diagram)",
+      "layer": "api",
+      "path": "skills/ops-architect"
+    },
+    {
+      "id": "DiagramGate",
+      "label": "docs-fresh.sh (wiazanie zrodla z obrazem)",
+      "layer": "service",
+      "path": "scripts/docs-fresh.sh"
     }
   ],
   "flows": [
@@ -87,6 +99,11 @@
     {
       "id": "session",
       "label": "Hooki sesji Claude",
+      "kind": "independent"
+    },
+    {
+      "id": "design",
+      "label": "Projektowanie architektury zmiany",
       "kind": "independent"
     }
   ],
@@ -217,6 +234,46 @@
       "to": "Developer",
       "verb": "zglasza",
       "op": "niezielona bramke",
+      "seq": 50
+    },
+    {
+      "flow": "design",
+      "from": "Developer",
+      "to": "Architect",
+      "verb": "uruchamia",
+      "op": "ops-architect (id zmiany)",
+      "seq": 10
+    },
+    {
+      "flow": "design",
+      "from": "Architect",
+      "to": "RootResolver",
+      "verb": "pyta o sciezke",
+      "op": "ado_store_path openspec/changes/id/diagrams/nazwa",
+      "seq": 20
+    },
+    {
+      "flow": "design",
+      "from": "RootResolver",
+      "to": "ArtifactStore",
+      "verb": "zaklada magazyn na pustym korzeniu",
+      "op": "openspec store setup --no-init-git",
+      "seq": 30
+    },
+    {
+      "flow": "design",
+      "from": "Architect",
+      "to": "ArtifactStore",
+      "verb": "zapisuje",
+      "op": "zrodlo PlantUML i obraz w katalogu zmiany",
+      "seq": 40
+    },
+    {
+      "flow": "design",
+      "from": "Architect",
+      "to": "DiagramGate",
+      "verb": "stempluje i sprawdza",
+      "op": "docs-fresh.sh --stamp, potem kontrola",
       "seq": 50
     }
   ]

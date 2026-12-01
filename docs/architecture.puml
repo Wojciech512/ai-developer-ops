@@ -8,6 +8,7 @@ end box
 
 box "API"
 ' layer:api
+participant "ops-architect (etap design-diagram)" as Architect
 participant "hooks.json" as HookRegistry
 participant "init.sh (rozpoznanie i raport)" as Initializer
 participant "install.sh" as Installer
@@ -16,10 +17,7 @@ end box
 
 box "serwisy"
 ' layer:service
-participant "protect-paths.sh" as PathGuard
-participant "render_arch.py" as Renderer
-participant "resolver korzenia artefaktow" as RootResolver
-participant "stop-gate.sh" as StopGate
+participant "serwisy (5)" as ServiceGroup
 end box
 
 box "dane"
@@ -31,30 +29,39 @@ end box
 Developer -> Installer : uruchamia install.sh
 Installer -> SkillLibrary : linkuje skille i agentow
 Developer -> Initializer : uruchamia init.sh
-Initializer -> RootResolver : pyta wariant host bramka
-RootResolver -> ArtifactStore : wiaze korzen z repozytorium
+Initializer -> ServiceGroup : pyta wariant host bramka
+ServiceGroup -> ArtifactStore : wiaze korzen z repozytorium
 Initializer -> Developer : raportuje ustalenia i granice
+
+group Projektowanie architektury zmiany
+' flow:design
+Developer -> Architect : uruchamia ops-architect (id zmiany)
+Architect -> ServiceGroup : pyta o sciezke ado_store_path openspec/changes/id/diagrams/nazwa
+ServiceGroup -> ArtifactStore : zaklada magazyn na pustym korzeniu openspec store setup --no-init-git
+Architect -> ArtifactStore : zapisuje zrodlo PlantUML i obraz w katalogu zmiany
+Architect -> ServiceGroup : stempluje i sprawdza docs-fresh.sh --stamp, potem kontrola
+end
 
 group Odswiezenie architektury
 ' flow:discover
-Developer -> Renderer : uruchamia render_arch.py all
-Renderer -> ArtifactStore : zapisuje diagram i legende
+Developer -> ServiceGroup : uruchamia render_arch.py all
+ServiceGroup -> ArtifactStore : zapisuje diagram i legende
 end
 
 group Bramka pre-push
 ' flow:prepush
 Developer -> PrePushGate : wypycha galaz
-PrePushGate -> RootResolver : pyta komende bramki
+PrePushGate -> ServiceGroup : pyta komende bramki
 PrePushGate -> Developer : zwraca werdykt bramki
 end
 
 group Hooki sesji Claude
 ' flow:session
-HookRegistry -> PathGuard : wywoluje PreToolUse
-PathGuard -> Developer : blokuje edycje chronionych sciezek
-HookRegistry -> StopGate : wywoluje Stop
-StopGate -> RootResolver : pyta czy proces jest uzywany
-StopGate -> Developer : zglasza niezielona bramke
+HookRegistry -> ServiceGroup : wywoluje PreToolUse
+ServiceGroup -> Developer : blokuje edycje chronionych sciezek
+HookRegistry -> ServiceGroup : wywoluje Stop
+ServiceGroup -> ServiceGroup : pyta czy proces jest uzywany
+ServiceGroup -> Developer : zglasza niezielona bramke
 end
 
 @enduml

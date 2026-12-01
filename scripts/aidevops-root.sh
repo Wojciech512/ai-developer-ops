@@ -94,6 +94,11 @@ ado_store_id() {
 ado_store_ensure() {
 	local root
 	root="$(ado_artifact_root)" || return 1
+	# Bind here rather than trusting every caller to remember: an unbound root
+	# makes `ado_in_use` false, which silently switches the turn-ending gate off
+	# for this repository and disarms the name-collision refusal. Binding is
+	# idempotent and refuses a root another repository owns.
+	ado_bind >/dev/null || return 1
 	[ -d "$root/openspec" ] && return 0
 	mkdir -p "$root" || return 1
 	if ! openspec store setup "$(ado_store_id)" --path "$root" --no-init-git \
@@ -158,11 +163,50 @@ ado_workshop() { # <feature>
 # `openspec store setup` refuses a non-empty root, so a document written into
 # data/ before the store exists would make the store impossible to create.
 ado_store_path() { # <relative path>
-	local root
+	local root rel dir resolved
+	rel="${1:-}"
+	[ -n "$rel" ] || {
+		echo "aidevops: ado_store_path needs a path relative to the store root" >&2
+		return 1
+	}
+	# A multi-segment path is the point here, so `/` stays legal and the checks
+	# are on segments instead. Without them an id of `../..` - model-shaped, so
+	# reachable from task text - walks out of the store into another project's
+	# state directory and then into the tool tree itself.
+	case "$rel" in
+	/*)
+		echo "aidevops: '$rel' must be relative to the store root" >&2
+		return 1
+		;;
+	*\\*)
+		echo "aidevops: refusing a backslash in '$rel'" >&2
+		return 1
+		;;
+	esac
+	# Pattern matching rather than a loop over `$rel`: zsh does not word-split an
+	# unquoted expansion, so a `for seg in $rel` written for bash silently sees
+	# the whole string as one segment and lets `..` through.
+	case "$rel" in
+	.. | ../* | */.. | */../* | . | ./* | */. | */./*)
+		echo "aidevops: refusing a '.' or '..' segment in '$rel'" >&2
+		return 1
+		;;
+	esac
 	ado_store_ensure || return 1
 	root="$(ado_artifact_root)" || return 1
-	mkdir -p "$(dirname "$root/$1")" || return 1
-	printf '%s/%s\n' "$root" "$1"
+	dir="$(dirname "$root/$rel")"
+	mkdir -p "$dir" || return 1
+	# Belt to the segment braces: a symlink already inside the root could still
+	# point out of it, and only the resolved path can say so.
+	resolved="$(cd "$dir" && pwd -P)" || return 1
+	case "$resolved" in
+	"$(cd "$root" && pwd -P)" | "$(cd "$root" && pwd -P)"/*) ;;
+	*)
+		echo "aidevops: '$rel' resolves to $resolved, outside the store root" >&2
+		return 1
+		;;
+	esac
+	printf '%s/%s\n' "$root" "$rel"
 }
 
 ado_sha256() {

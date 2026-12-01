@@ -14,15 +14,41 @@ set -u
 # --stamp records the digest after a successful render; without it the digest is
 # only checked. One script for both, because a checker that nothing feeds is a
 # gate that always fails: the first render would report a missing stamp.
+#
+# The target may be a directory, which carries the conventional
+# architecture.puml, or the source file itself. Taking the file matters for the
+# design stage: it names its diagrams freely, and a checker that only knows one
+# filename reported success for every other name - a gate that always passes.
 MODE=check
 DIR=""
+TARGET=""
 for arg in "$@"; do
 	case "$arg" in
 	--stamp) MODE=stamp ;;
-	*) DIR="$arg" ;;
+	*) TARGET="$arg" ;;
 	esac
 done
-if [ -z "$DIR" ]; then
+if [ -n "$TARGET" ] && [ ! -d "$TARGET" ]; then
+	# An explicitly named source that does not exist is an error, unlike a
+	# directory with no diagram in it: the caller said which file to bind.
+	case "$TARGET" in
+	*.puml) ;;
+	*)
+		echo "docs-fresh: $TARGET is neither a directory nor a .puml source" >&2
+		exit 1
+		;;
+	esac
+	[ -f "$TARGET" ] || {
+		echo "docs-fresh: $TARGET does not exist" >&2
+		exit 1
+	}
+	PUML="$TARGET"
+	SVG="${TARGET%.puml}.svg"
+	STAMP="$SVG.sha256"
+else
+	DIR="$TARGET"
+fi
+if [ -z "${PUML:-}" ] && [ -z "$DIR" ]; then
 	# shellcheck source=scripts/aidevops-root.sh
 	. "$(dirname "$0")/aidevops-root.sh"
 	if [ "$(ado_repo_root 2>/dev/null)" = "$(ado_tool_dir)" ]; then
@@ -43,11 +69,14 @@ sha() {
 	fi
 }
 
-PUML="$DIR/architecture.puml"
-SVG="$DIR/architecture.svg"
-STAMP="$DIR/architecture.svg.sha256"
-
-[ -f "$PUML" ] || exit 0
+if [ -z "${PUML:-}" ]; then
+	PUML="$DIR/architecture.puml"
+	SVG="$DIR/architecture.svg"
+	STAMP="$DIR/architecture.svg.sha256"
+	# A directory with no diagram is not a failure: the project gate runs this
+	# where there may be nothing to bind.
+	[ -f "$PUML" ] || exit 0
+fi
 
 
 if [ "$MODE" = stamp ]; then

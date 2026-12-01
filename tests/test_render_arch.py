@@ -1391,6 +1391,40 @@ class DocsFresh(unittest.TestCase):
         self.assertIn("docs", targets)
         self.assertIn("docs-fresh", targets)
 
+    def test_docs_fresh_binds_a_diagram_under_any_name(self):
+        """The design stage names its diagrams freely. While the script only
+        knew `architecture.puml`, `--stamp` and the check both exited 0 for
+        every other name: a gate that compared nothing and reported success."""
+        tmp = self.project()
+        d = tmp / "docs"
+        (d / "auth-flow.puml").write_text(self.PUML)
+        src = str(d / "auth-flow.puml")
+
+        def run(*args):
+            return subprocess.run(["bash", str(SCRIPTS / "docs-fresh.sh"), *args],
+                                  capture_output=True, text=True)
+        # no image yet: neither stamping nor checking may claim success
+        self.assertEqual(run(src).returncode, 1)
+        self.assertEqual(run(src, "--stamp").returncode, 1)
+        (d / "auth-flow.svg").write_text("<svg/>")
+        self.assertEqual(run(src, "--stamp").returncode, 0)
+        self.assertEqual((d / "auth-flow.svg.sha256").read_text().strip(),
+                         self.digest(self.PUML))
+        self.assertEqual(run(src).returncode, 0)
+        # the binding is to content, so editing the source invalidates it
+        (d / "auth-flow.puml").write_text("@startuml\nA -> C\n@enduml\n")
+        self.assertEqual(run(src).returncode, 1)
+
+    def test_docs_fresh_rejects_a_named_source_that_does_not_exist(self):
+        """A directory with no diagram passes - the project gate runs there.
+        A source named outright is different: the caller said which file."""
+        tmp = self.project()
+        r = subprocess.run(
+            ["bash", str(SCRIPTS / "docs-fresh.sh"), str(tmp / "docs/nope.puml")],
+            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("does not exist", r.stderr)
+
     def test_docs_fresh_fails_when_the_svg_is_missing(self):
         tmp = self.project(sha=self.digest(self.PUML))
         (tmp / "docs/architecture.svg").unlink()
@@ -1827,6 +1861,18 @@ class WorkflowRouting(unittest.TestCase):
             with self.subTest(stage=stage):
                 self.assertIn(stage, clause)
 
+    def test_the_design_stage_stays_off_the_non_skippable_list(self):
+        """The spec requires it: a plan can be written without a diagram, only
+        worse. The non-skippable three exist because later stages read what
+        they produce, which is not true of the diagram."""
+        text = self.read("skills/ops-feature/SKILL.md")
+        marker = text.index("Non-skippable:")
+        # to the end of the paragraph, not a character count: a fixed window
+        # passes or fails on where the next paragraph happens to start
+        clause = text[marker:].split("\n\n", 1)[0]
+        self.assertNotIn("design-diagram", clause)
+        self.assertIn("not** one of the non-skippable three", text)
+
     def test_ops_feature_forbids_proposing_a_skip(self):
         self.assertIn("Never propose a skip",
                       self.read("skills/ops-feature/SKILL.md"))
@@ -1946,8 +1992,12 @@ class WorkflowRouting(unittest.TestCase):
         """Three skills kept `openspec/changes/<id>/...` as a project-tree path
         while the line above said artifacts live in the store. Review caught it;
         this test is what should have. A mention is allowed only when the same
-        line resolves the root, addresses the store, or is a git pathspec."""
-        allowed = ("ado_artifact_root", "--store", ":(exclude", ":(top)")
+        line resolves the root, addresses the store, or is a git pathspec.
+        `ado_store_path` counts as resolving it: the argument it takes is
+        relative to the store root, so the segment is required there rather
+        than being a project path that slipped through."""
+        allowed = ("ado_artifact_root", "ado_store_path", "--store",
+                   ":(exclude", ":(top)")
         for path in sorted((REPO / "skills").glob("*/SKILL.md")):
             for num, line in enumerate(path.read_text().splitlines(), 1):
                 if "openspec/changes/" not in line:
@@ -2094,6 +2144,15 @@ class DesignDiagram(unittest.TestCase):
         self.assertIn("ado_store_path", self.text)
         self.assertIn("impossible to create afterwards", self.text)
 
+    def test_the_store_path_is_relative_to_the_store_root(self):
+        """The root contains openspec/, so a path starting at `changes/` lands
+        in a parallel directory outside the change. Found by using it. The
+        earlier version of this test also asserted the word "contains", which
+        matched the prose anywhere and so asserted nothing."""
+        self.assertIn('ado_store_path "openspec/changes/<id>/diagrams/<name>"',
+                      self.text)
+        self.assertNotIn('ado_store_path "changes/', self.text)
+
     def test_it_writes_nothing_into_the_project(self):
         self.assertIn("nothing of the tool's is written into the project",
                       self.text)
@@ -2101,11 +2160,41 @@ class DesignDiagram(unittest.TestCase):
     def test_rendering_stamps_before_it_checks(self):
         self.assertIn("--stamp", self.text)
         self.assertLess(self.text.index("--stamp"),
-                        self.text.index('docs-fresh.sh" "<dir>"` to confirm'))
+                        self.text.index("without `--stamp` to confirm"))
+
+    def test_the_freshness_gate_is_handed_the_source_not_its_directory(self):
+        """Given a directory the script only knows `architecture.puml`, so a
+        diagram under any other name was stamped and checked against nothing.
+        The skill must name the file, and say why."""
+        self.assertIn('docs-fresh.sh" "$SRC"', self.text)
+        self.assertIn("not its directory", self.text)
+        self.assertNotIn('docs-fresh.sh" "<dir>"', self.text)
+
+    def test_commands_reach_the_tool_tree_through_the_resolver(self):
+        """`$ROOT` was used in a command while nothing in this skill defined
+        it, so the path resolved against whatever the environment held."""
+        self.assertIn("ado_tool_dir", self.text)
+        self.assertNotIn('"$ROOT/scripts/docs-fresh.sh"', self.text)
+
+    def test_placeholders_that_reach_a_command_are_constrained(self):
+        self.assertIn("[A-Za-z0-9._-]", self.text)
+        self.assertIn('--user "$(id -u):$(id -g)"', self.text)
 
     def test_a_missing_renderer_degrades_instead_of_failing(self):
         self.assertIn("the stage counts as done", self.text)
         self.assertIn("which tool is missing", self.text)
+        # with no image the stamp fails, which would contradict "done"
+        self.assertIn("you skip the stamp", self.text)
+
+    def test_accepted_elements_are_reconciled_with_the_earlier_documents(self):
+        """The diagram is approved after design.md, specs and tasks, so an
+        element that contradicts them has to be raised or the plan is written
+        against the design the human just replaced."""
+        self.assertIn("contradicts", self.text)
+        self.assertIn("offer the edit for approval", self.text)
+
+    def test_documentation_research_is_the_second_pass(self):
+        self.assertIn("second, narrower pass", self.text)
 
     def test_the_human_may_end_work_here(self):
         self.assertIn("may end work on the change here", self.text)

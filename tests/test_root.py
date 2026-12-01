@@ -306,6 +306,67 @@ class StorePath(ResolverCase):
         out = Path(self.out("ado_store_path deep/nested/file.md", repo))
         self.assertTrue(out.parent.is_dir())
 
+    def test_it_refuses_to_leave_the_store_root(self):
+        """The change id is model-shaped, so it reaches here from task text.
+        `openspec/changes/../../..` walked into another project's state
+        directory and then into the tool tree, which is a symlink to the live
+        repository on this machine."""
+        repo = self.repo()
+        root = Path(self.out("ado_artifact_root", repo))
+        escapes = (
+            "openspec/changes/../../../../x/y",
+            "../escape",
+            "openspec/changes/id/..",
+            "openspec/changes/id/./x",
+            "/etc/passwd",
+            "openspec\\changes\\x",
+            "",
+        )
+        for rel in escapes:
+            with self.subTest(rel=rel or "<empty>"):
+                r = self.ado(f'ado_store_path "{rel}"', repo)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("aidevops:", r.stderr)
+                self.assertEqual(r.stdout.strip(), "")
+        # nothing was created outside the root on the way
+        self.assertFalse((root.parent / "x").exists())
+        self.assertFalse((root.parent.parent / "escape").exists())
+
+    def test_a_refusal_survives_the_shell_that_does_not_word_split(self):
+        """The first version looped over `$rel` to check segments. zsh does not
+        word-split an unquoted expansion, so the loop saw one segment and let
+        `..` through: the check has to be pattern-based."""
+        repo = self.repo()
+        for shell in ("bash", "sh", "zsh"):
+            with self.subTest(shell=shell):
+                script = (f'. "{self.tool}/scripts/aidevops-root.sh"\n'
+                          'ado_store_path "openspec/changes/../../../x"\n')
+                r = subprocess.run([shell, "-c", script], cwd=str(repo),
+                                   env=self.env, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_creating_the_store_binds_the_root(self):
+        """A skill that forgot ado_bind left a populated root with no binding,
+        which makes ado_in_use false - the turn-ending gate then treats the
+        repository as none of its business."""
+        repo = self.repo()
+        self.out("ado_store_path openspec/changes/id/x.md", repo)
+        root = Path(self.out("ado_state_dir", repo))
+        # compare against the resolver's own answer: on macOS /var is a symlink
+        # to /private/var, so the recorded path is the resolved one
+        self.assertEqual((root / ".aidevops-project").read_text().strip(),
+                         self.out("ado_repo_root", repo))
+        self.assertEqual(self.ado("ado_in_use", repo).returncode, 0)
+
+    def test_it_refuses_when_the_root_belongs_to_another_repository(self):
+        repo = self.repo()
+        state = Path(self.out("ado_state_dir", repo))
+        state.mkdir(parents=True, exist_ok=True)
+        (state / ".aidevops-project").write_text("/somewhere/else\n")
+        r = self.ado("ado_store_path openspec/changes/id/x.md", repo)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already belongs to", r.stderr)
+
 
 class GatePrecedence(ResolverCase):
     def detect(self, files):
