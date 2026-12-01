@@ -7,3 +7,4 @@ __pycache__/
 # scratch and agent worktrees: never part of a change's content identity
 .tmp/
 .claude/worktrees/
+.idea/
